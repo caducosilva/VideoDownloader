@@ -1,0 +1,1673 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTubeDownloader - Prototipo de Interface</title>
+<style>
+/* ============================================================
+   TOKENS MATERIAL 3 (mesma paleta do app: primary 0xFF64B5F6 dark / 0xFF2196F3 light)
+   ============================================================ */
+:root{
+  --primary:#2196F3; --on-primary:#FFFFFF;
+  --primary-container:#D3E4FF; --on-primary-container:#001C38;
+  --secondary-container:#DBE2F0; --on-secondary-container:#141C26;
+  --tertiary:#7C4DFF; --tertiary-container:#E7DEFF; --on-tertiary-container:#1E0060;
+  --error:#F44336; --on-error:#FFFFFF; --error-container:#FFDAD6; --on-error-container:#410002;
+  --background:#F8F9FF; --on-background:#191C20;
+  --surface:#F8F9FF; --on-surface:#191C20;
+  --surface-variant:#DEE3EB; --on-surface-variant:#42474E;
+  --surface-container-lowest:#FFFFFF;
+  --surface-container-low:#F2F3F9;
+  --surface-container:#ECEEF4;
+  --surface-container-high:#E6E8EE;
+  --surface-container-highest:#E1E2E8;
+  --outline:#72787E; --outline-variant:#C2C7CE;
+  --scrim:rgba(0,0,0,.4);
+  --shadow:rgba(0,0,0,.20);
+}
+html[data-theme="dark"]{
+  --primary:#64B5F6; --on-primary:#00315B;
+  --primary-container:#0E4677; --on-primary-container:#D0E4FF;
+  --secondary-container:#3A4857; --on-secondary-container:#DBE2F0;
+  --tertiary:#B388FF; --tertiary-container:#4A2B96; --on-tertiary-container:#E7DEFF;
+  --error:#EF5350; --on-error:#690005; --error-container:#93000A; --on-error-container:#FFDAD6;
+  --background:#101418; --on-background:#E0E2E8;
+  --surface:#101418; --on-surface:#E0E2E8;
+  --surface-variant:#42474E; --on-surface-variant:#C2C7CE;
+  --surface-container-lowest:#0B0F13;
+  --surface-container-low:#181C20;
+  --surface-container:#1C2024;
+  --surface-container-high:#272A2F;
+  --surface-container-highest:#32353A;
+  --outline:#8C9198; --outline-variant:#42474E;
+  --scrim:rgba(0,0,0,.6);
+  --shadow:rgba(0,0,0,.55);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  margin:0;
+  font-family:"Segoe UI Variable Text","Segoe UI",Roboto,system-ui,-apple-system,sans-serif;
+  background:#0d0f12;
+  color:#e6e8ee;
+  display:flex; align-items:center; justify-content:center; gap:28px;
+  padding:24px; overflow:hidden;
+}
+html[data-theme="light"] body{background:#e8eaf0;color:#1a1c20}
+
+/* ================= MOLDURA DO CELULAR (proporcao S25 Ultra 19.5:9) ============ */
+.stage{display:flex;align-items:center;gap:28px;transform-origin:center center}
+.device-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+.device{
+  position:relative; width:412px; height:892px; border-radius:46px;
+  background:#08090b; padding:9px;
+  box-shadow:0 0 0 2px #23262b, 0 24px 60px rgba(0,0,0,.65);
+  flex:0 0 auto;
+}
+.screen{
+  position:relative; width:100%; height:100%; border-radius:38px; overflow:hidden;
+  background:var(--background); color:var(--on-background);
+  display:flex; flex-direction:column;
+}
+.punch{position:absolute;top:16px;left:50%;transform:translateX(-50%);width:11px;height:11px;border-radius:50%;background:#000;z-index:60}
+.device-label{font-size:12px;opacity:.55;letter-spacing:.4px}
+
+/* ================= STATUS BAR / NAV BAR ============ */
+.statusbar{
+  height:34px;flex:0 0 34px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 22px;font-size:12.5px;font-weight:600;color:var(--on-surface);z-index:50;
+}
+.statusbar .right{display:flex;align-items:center;gap:5px}
+.navbar-gesture{height:22px;flex:0 0 22px;display:flex;align-items:center;justify-content:center;z-index:50}
+.navbar-gesture i{display:block;width:118px;height:4px;border-radius:2px;background:var(--on-surface);opacity:.45}
+
+/* ================= AREA DE TELAS ============ */
+.viewport{position:relative;flex:1 1 auto;overflow:hidden}
+.page{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  background:var(--background);
+}
+.page-scroll{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain}
+.page-scroll::-webkit-scrollbar{width:0}
+@keyframes slideIn{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes slideOut{from{opacity:1;transform:none}to{opacity:0;transform:translateX(-22px)}}
+@keyframes slideUp{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+@keyframes slideDown{from{opacity:0;transform:translateY(-26px)}to{opacity:1;transform:none}}
+.anim-in{animation:slideIn .26s cubic-bezier(.2,0,0,1)}
+.anim-up{animation:slideUp .28s cubic-bezier(.2,0,0,1)}
+.anim-out{animation:slideOut .2s cubic-bezier(.3,0,1,1) forwards}
+
+/* ================= COMPONENTES M3 ============ */
+.topbar{display:flex;align-items:center;gap:6px;padding:8px 8px;min-height:56px;flex:0 0 auto}
+.topbar .title{font-size:20px;font-weight:600;letter-spacing:.1px}
+.icon-btn{
+  width:44px;height:44px;border-radius:50%;border:0;background:transparent;color:var(--on-surface);
+  display:grid;place-items:center;cursor:pointer;transition:background .15s;flex:0 0 auto;
+}
+.icon-btn:hover{background:color-mix(in srgb,var(--on-surface) 10%,transparent)}
+.icon-btn:active{background:color-mix(in srgb,var(--on-surface) 18%,transparent)}
+.icon-btn.small{width:36px;height:36px}
+.badge{
+  position:absolute;top:4px;right:2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;
+  background:var(--error);color:var(--on-error);font-size:11px;font-weight:800;line-height:18px;text-align:center;
+}
+html[data-theme="dark"] .badge{color:#fff}
+.qitem{display:flex;align-items:center;gap:12px;padding:12px 20px}
+.qitem + .qitem{border-top:1px solid var(--outline-variant)}
+.qitem .num{width:28px;height:28px;border-radius:9px;background:var(--secondary-container);color:var(--on-secondary-container);display:grid;place-items:center;font-size:12px;font-weight:800;flex:0 0 auto}
+.qitem .qi{flex:1;min-width:0}
+.qitem .qi b{display:block;font-size:14px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qitem .qi span{display:block;font-size:11.5px;color:var(--on-surface-variant);font-family:Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.dialog textarea{
+  width:100%;min-height:96px;border-radius:10px;border:1px solid var(--outline);background:transparent;
+  color:var(--on-surface);padding:12px;font-family:Consolas,monospace;font-size:12.5px;resize:vertical;outline:none;line-height:1.6;
+}
+.dialog textarea:focus{border:2px solid var(--primary);padding:11px}
+svg.ic{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+svg.ic.filled{fill:currentColor;stroke:none}
+
+.display-title{font-size:34px;font-weight:400;letter-spacing:-.2px;line-height:1.15}
+.hint{font-size:12.5px;color:var(--on-surface-variant)}
+.section-pad{padding:0 24px}
+
+/* segmented button */
+.segmented{display:flex;width:100%;margin:0 0 8px;height:42px}
+.segmented button{
+  flex:1;border:1px solid var(--outline);background:transparent;color:var(--on-surface);
+  font-size:14px;font-weight:500;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;
+  font-family:inherit;transition:background .15s;
+}
+.segmented button:first-child{border-radius:21px 0 0 21px;border-right:0}
+.segmented button:last-child{border-radius:0 21px 21px 0}
+.segmented button.sel{background:var(--secondary-container);color:var(--on-secondary-container)}
+
+/* text field */
+.tf{position:relative;margin:16px 0}
+.tf input{
+  width:100%;height:56px;border-radius:6px;background:transparent;color:var(--on-surface);
+  border:1px solid var(--outline);padding:16px 44px 16px 16px;font-size:15px;font-family:inherit;outline:none;
+}
+.tf input:focus{border:2px solid var(--primary);padding-left:15px}
+.tf label{
+  position:absolute;left:12px;top:-8px;background:var(--background);padding:0 4px;
+  font-size:12px;color:var(--on-surface-variant);pointer-events:none;
+}
+.tf input:focus + label{color:var(--primary)}
+.tf.err input{border-color:var(--error)}
+.tf.err label{color:var(--error)}
+.tf .clear{position:absolute;right:6px;top:10px}
+
+/* FAB */
+.fab-col{position:absolute;right:18px;bottom:20px;display:flex;flex-direction:column;gap:16px;z-index:30}
+.fab{
+  width:56px;height:56px;border-radius:17px;border:0;cursor:pointer;
+  background:var(--primary-container);color:var(--on-primary-container);
+  display:grid;place-items:center;box-shadow:0 3px 10px var(--shadow);transition:transform .12s,filter .15s;
+}
+.fab:hover{filter:brightness(1.08)}
+.fab:active{transform:scale(.94)}
+.fab.primary{background:var(--primary);color:var(--on-primary)}
+
+/* cards */
+.card{background:var(--surface-container);border-radius:16px;padding:14px;margin-bottom:12px}
+.card.outlined{background:transparent;border:1px solid var(--outline-variant)}
+.thumb{
+  width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;position:relative;
+  background:linear-gradient(135deg,var(--primary-container),var(--tertiary-container));
+  display:grid;place-items:center;color:var(--on-primary-container);font-size:30px;font-weight:700;letter-spacing:1px;
+}
+.thumb .dur{
+  position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.75);color:#fff;
+  font-size:11px;font-weight:600;padding:2px 6px;border-radius:5px;letter-spacing:.3px;
+}
+.vc-title{font-size:15px;font-weight:600;line-height:1.3;margin:10px 0 2px}
+.vc-sub{font-size:12.5px;color:var(--on-surface-variant)}
+
+/* progress */
+.linear{height:4px;border-radius:2px;background:var(--surface-container-highest);overflow:hidden;margin-top:10px}
+.linear > i{display:block;height:100%;background:var(--primary);width:0;border-radius:2px;transition:width .25s linear}
+.linear.indeterminate > i{width:35%;animation:indet 1.1s ease-in-out infinite}
+@keyframes indet{0%{margin-left:-35%}100%{margin-left:100%}}
+.spinner{width:16px;height:16px;border-radius:50%;border:3px solid color-mix(in srgb,var(--primary) 30%,transparent);border-top-color:var(--primary);animation:spin .8s linear infinite;flex:0 0 auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* listas / preferencias */
+.pref{
+  display:flex;align-items:center;gap:18px;padding:16px 24px;cursor:pointer;
+  transition:background .15s;border:0;background:transparent;width:100%;text-align:left;color:inherit;font-family:inherit;
+}
+.pref:hover{background:color-mix(in srgb,var(--on-surface) 6%,transparent)}
+.pref .txt{flex:1 1 auto;min-width:0}
+.pref .t{display:block;font-size:15px;font-weight:500;line-height:1.25}
+.pref .d{display:block;font-size:12.5px;color:var(--on-surface-variant);margin-top:3px;line-height:1.35}
+.pref .ic-wrap{color:var(--on-surface-variant);display:grid;place-items:center;width:24px;flex:0 0 auto}
+.subtitle{padding:18px 24px 8px;font-size:13px;font-weight:700;color:var(--primary);letter-spacing:.4px}
+.divider{height:1px;background:var(--outline-variant);margin:8px 24px}
+
+/* switch M3 */
+.sw{width:52px;height:32px;border-radius:16px;background:var(--surface-variant);border:2px solid var(--outline);position:relative;flex:0 0 auto;transition:background .18s,border-color .18s}
+.sw i{position:absolute;left:5px;top:5px;width:18px;height:18px;border-radius:50%;background:var(--outline);transition:.18s cubic-bezier(.2,0,0,1)}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on i{left:25px;width:22px;height:22px;top:3px;background:var(--on-primary)}
+
+/* chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0}
+.chip{
+  border:1px solid var(--outline);background:transparent;color:var(--on-surface);
+  border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:6px;
+}
+.chip.sel{background:var(--secondary-container);border-color:transparent;color:var(--on-secondary-container);font-weight:600}
+
+/* botoes */
+.btn{border:0;border-radius:20px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;background:var(--primary);color:var(--on-primary)}
+.btn.tonal{background:var(--secondary-container);color:var(--on-secondary-container)}
+.btn.text{background:transparent;color:var(--primary);padding:10px 12px}
+.btn.err{background:var(--error);color:var(--on-error)}
+.btn:disabled{opacity:.38;cursor:not-allowed}
+
+/* dialog */
+.scrim{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:70;animation:fadein .18s}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.dialog{
+  width:312px;background:var(--surface-container-high);border-radius:28px;padding:24px;
+  box-shadow:0 8px 30px var(--shadow);animation:dlgin .22s cubic-bezier(.2,0,0,1);max-height:70%;overflow:auto;
+}
+@keyframes dlgin{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+.dialog h3{margin:0 0 12px;font-size:22px;font-weight:500;line-height:1.25}
+.dialog p{margin:0 0 14px;font-size:14px;color:var(--on-surface-variant);line-height:1.45}
+.dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.radio-row{display:flex;align-items:center;gap:14px;padding:12px 4px;cursor:pointer;font-size:14.5px}
+.radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--outline);display:grid;place-items:center;flex:0 0 auto}
+.radio.on{border-color:var(--primary)}
+.radio.on::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--primary)}
+.cbx{width:20px;height:20px;border-radius:4px;border:2px solid var(--outline);display:grid;place-items:center;flex:0 0 auto;color:var(--on-primary)}
+.cbx.on{background:var(--primary);border-color:var(--primary)}
+
+/* snackbar / toast */
+.snackbar{
+  position:absolute;left:16px;right:16px;top:16px;z-index:999;
+  max-width:440px;margin:0 auto;
+  background:var(--surface-container-highest);color:var(--on-surface);
+  border:1px solid color-mix(in srgb,var(--on-surface) 12%,transparent);
+  border-radius:12px;padding:12px 18px;font-size:13.5px;font-weight:500;
+  box-shadow:0 8px 24px var(--shadow);
+  display:flex;align-items:center;gap:12px;animation:slideDown .24s cubic-bezier(.2,0,0,1);
+  cursor:pointer;user-select:none;
+}
+.snackbar .act{color:var(--primary);font-weight:700;cursor:pointer;margin-left:auto;white-space:nowrap}
+
+/* banner de erro */
+.errbox{background:var(--error-container);color:var(--on-error-container);border-radius:16px;padding:14px;margin-bottom:12px}
+.errbox .et{font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+.errbox .er{font-size:12px;margin-top:8px;font-family:Consolas,monospace;line-height:1.5;white-space:pre-wrap;word-break:break-all;opacity:.9}
+
+/* log console */
+.console{background:var(--surface-container-lowest);border-radius:12px;padding:12px;font-family:Consolas,monospace;font-size:11px;line-height:1.65;color:var(--on-surface-variant);white-space:pre-wrap;word-break:break-all}
+
+/* lista de faixas playlist */
+.track{display:flex;align-items:center;gap:12px;padding:10px 24px;cursor:pointer}
+.track:hover{background:color-mix(in srgb,var(--on-surface) 6%,transparent)}
+.track .tt{width:74px;aspect-ratio:16/9;border-radius:8px;background:linear-gradient(135deg,var(--tertiary-container),var(--primary-container));display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--on-primary-container);flex:0 0 auto}
+.track .ti{flex:1;min-width:0}
+.track .ti b{display:block;font-size:13.5px;font-weight:500;line-height:1.3;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.track .ti span{font-size:11.5px;color:var(--on-surface-variant)}
+
+/* ================= PAINEL LATERAL DE CONTROLE (fora do celular) ============ */
+.panel{
+  width:330px;height:892px;background:#14171c;border:1px solid #262a31;border-radius:18px;padding:18px;
+  overflow-y:auto;color:#dfe3ea;font-size:13px;flex:0 0 auto;
+}
+html[data-theme="light"] .panel{background:#fff;border-color:#d3d7e0;color:#20242b}
+.panel h2{margin:0 0 4px;font-size:15px;font-weight:700;letter-spacing:.2px}
+.panel .sub{font-size:11.5px;opacity:.6;margin-bottom:16px;line-height:1.5}
+.panel h3{margin:18px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;opacity:.55}
+.panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pbtn{
+  background:#1e232a;border:1px solid #2c323b;color:inherit;border-radius:9px;padding:8px 11px;
+  font-size:12px;cursor:pointer;font-family:inherit;transition:.15s;
+}
+html[data-theme="light"] .pbtn{background:#f2f4f8;border-color:#dde1e9}
+.pbtn:hover{border-color:#64B5F6;color:#64B5F6}
+.pbtn.on{background:#64B5F6;color:#0b1016;border-color:#64B5F6;font-weight:700}
+.panel textarea{
+  width:100%;min-height:150px;background:#1a1e24;border:1px solid #2c323b;border-radius:10px;
+  color:inherit;padding:10px;font-family:inherit;font-size:12px;resize:vertical;outline:none;line-height:1.55;
+}
+html[data-theme="light"] .panel textarea{background:#f7f8fb;border-color:#dde1e9}
+.panel textarea:focus{border-color:#64B5F6}
+.panel .note{font-size:11px;opacity:.55;line-height:1.5;margin-top:6px}
+.kbd{background:#22272f;border:1px solid #333a44;border-radius:4px;padding:1px 5px;font-size:11px;font-family:Consolas,monospace}
+html[data-theme="light"] .kbd{background:#eceff5;border-color:#dadfe8}
+
+.srv{font-size:11.5px;line-height:1.5;padding:9px 11px;border-radius:9px;margin-bottom:6px;border:1px solid}
+.srv.ok{background:rgba(100,181,246,.12);border-color:rgba(100,181,246,.45);color:#8ecbff}
+.srv.off{background:rgba(239,83,80,.12);border-color:rgba(239,83,80,.45);color:#ff9b98}
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+<div class="device-wrap">
+  <div class="device">
+    <div class="punch"></div>
+    <div class="screen" id="screen">
+      <div class="statusbar">
+        <span id="clock">14:32</span>
+        <span class="right">
+          <svg class="ic" style="width:15px;height:15px" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10.5 10.5 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.1" fill="currentColor"/></svg>
+          <svg class="ic" style="width:15px;height:15px" viewBox="0 0 24 24"><path d="M4 20V10M9 20V6M14 20v-9M19 20V3" stroke-width="2.4"/></svg>
+          <svg class="ic" style="width:17px;height:17px" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2.5"/><path d="M5 10h9v4H5z" fill="currentColor" stroke="none"/><path d="M21 10.5v3"/></svg>
+        </span>
+      </div>
+      <div class="viewport" id="viewport"></div>
+      <div class="navbar-gesture"><i></i></div>
+    </div>
+  </div>
+  <div class="device-label">YouTubeDownloader &mdash; prototipo navegavel (Galaxy S25 Ultra, 412 x 892)</div>
+</div>
+
+<div class="panel">
+  <h2>Painel de controle</h2>
+  <div class="sub">Interface real ligada no yt-dlp que roda no seu PC. O que voce baixar aqui vai para as pastas de verdade.</div>
+
+  <div id="srvStatus" class="srv off"><b>conectando...</b></div>
+
+  <h3>Tema</h3>
+  <div class="row">
+    <button class="pbtn" data-theme-btn="dark">Escuro</button>
+    <button class="pbtn" data-theme-btn="light">Claro</button>
+  </div>
+
+  <h3>Ir para tela</h3>
+  <div class="row" id="navRow"></div>
+
+  <h3>Acoes rapidas</h3>
+  <div class="row">
+    <button class="pbtn" id="actOpenMp3">Abrir pasta MP3</button>
+    <button class="pbtn" id="actOpenMp4">Abrir pasta MP4</button>
+  </div>
+  <div class="row">
+    <button class="pbtn" id="actCancel">Cancelar download</button>
+    <button class="pbtn" id="actClearQueue">Limpar fila</button>
+  </div>
+
+  <h3>Anotacoes: o que voce quer no app</h3>
+  <textarea id="notes" placeholder="Escreva aqui tudo que voce quer adicionar. Fica salvo no navegador."></textarea>
+  <div class="note">Salvo automaticamente no navegador.</div>
+
+  <h3>Atalhos</h3>
+  <div class="note">
+    <span class="kbd">Enter</span> no campo de link ja inicia<br>
+    <span class="kbd">Esc</span> fecha dialogo / volta uma tela
+  </div>
+</div>
+</div>
+
+<script>
+/* ============================================================================
+   YouTubeDownloader - prototipo LIGADO NO YT-DLP REAL
+   Toda a informacao vem do backend (server.py). Nada aqui e simulado.
+   ============================================================================ */
+const API = '';                       // mesma origem (http://127.0.0.1:8765)
+const LS = 'ytdl-proto-v2';
+
+const state = {
+  stack: ['home'],
+  url: '',
+  srv: null,            // ultimo snapshot de /api/state
+  online: false,
+  busyInfo: false,
+  lastError: null,
+  playlist: null,       // {title, entries, sel:Set}
+  formats: null,        // {title, url, video:[], audio:[]}
+  openTaskId: null,
+  openTaskLog: [],
+  localPrefs: Object.assign(
+    { theme:'dark', notification:true, downloadPlaylist:true, selectFormatBefore:false,
+      autoUpdateYtdlp:true, updateChannel:'stable', aria2:false, wifiOnly:true,
+      dynamicColor:true, darkTheme:'dark' },
+    JSON.parse(localStorage.getItem(LS+':local')||'{}')
+  ),
+};
+function saveLocal(){ localStorage.setItem(LS+':local', JSON.stringify(state.localPrefs)); }
+function cfg(){ return (state.srv && state.srv.settings) || {}; }
+
+/* ---------------------------------------------------------------- rede */
+async function api(path, opts){
+  const r = await fetch(API+path, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+async function post(path, body){ return api(path, {method:'POST', body: JSON.stringify(body||{})}); }
+async function setCfg(patch){
+  const r = await post('/api/settings', patch);
+  if(state.srv) state.srv.settings = r.settings;
+  return r.settings;
+}
+
+/* ============================================================================
+   ICONES
+   ============================================================================ */
+const P = {
+  settings:'<path d="M 21.42 10.17 L 21.42 13.83 L 19.00 13.68 L 18.14 15.76 L 19.96 17.37 L 17.37 19.96 L 15.76 18.14 L 13.68 19.00 L 13.83 21.42 L 10.17 21.42 L 10.32 19.00 L 8.24 18.14 L 6.63 19.96 L 4.04 17.37 L 5.86 15.76 L 5.00 13.68 L 2.58 13.83 L 2.58 10.17 L 5.00 10.32 L 5.86 8.24 L 4.04 6.63 L 6.63 4.04 L 8.24 5.86 L 10.32 5.00 L 10.17 2.58 L 13.83 2.58 L 13.68 5.00 L 15.76 5.86 L 17.37 4.04 L 19.96 6.63 L 18.14 8.24 L 19.00 10.32 Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.3"/>',
+  paste:'<rect x="5" y="4" width="14" height="17" rx="2.4"/><path d="M9 4.2A1.6 1.6 0 0 1 10.6 2.6h2.8A1.6 1.6 0 0 1 15 4.2v1.2H9z"/><path d="M8.6 11h6.8M8.6 15h4.4"/>',
+  download:'<path d="M12 3.4v12"/><path d="m7.6 11 4.4 4.4 4.4-4.4"/><path d="M4.4 19.6h15.2"/>',
+  back:'<path d="M19 12H5"/><path d="m11 18-6-6 6-6"/>',
+  close:'<path d="M18 6 6 18M6 6l12 12"/>',
+  info:'<circle cx="12" cy="12" r="9.2"/><path d="M12 11v5.4M12 7.6h.01" stroke-width="2.2"/>',
+  wifi:'<path d="M2.6 8.6a15 15 0 0 1 18.8 0M5.6 12.2a10.4 10.4 0 0 1 12.8 0M9 15.8a5.2 5.2 0 0 1 6 0"/><circle cx="12" cy="19.2" r="1.2" fill="currentColor" stroke="none"/>',
+  tune:'<path d="M4 7h9M17.5 7H20M4 17h4M12.5 17H20M4 12h13M20 12h.5"/><circle cx="15.2" cy="7" r="2.1"/><circle cx="10.2" cy="17" r="2.1"/>',
+  folder:'<path d="M3.2 7.2A2 2 0 0 1 5.2 5.2h3.6l2 2.4h8A2 2 0 0 1 20.8 9.6v7.6a2 2 0 0 1-2 2H5.2a2 2 0 0 1-2-2z"/>',
+  palette:'<path d="M12 3.2a8.8 8.8 0 0 0 0 17.6c1.3 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.4-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8h1.4A4.6 4.6 0 0 0 20.8 10c0-3.8-3.9-6.8-8.8-6.8z"/><circle cx="7.6" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.4" cy="7.4" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="8" r="1.1" fill="currentColor" stroke="none"/>',
+  trash:'<path d="M4 6.6h16M9.4 6.6V4.8a1.4 1.4 0 0 1 1.4-1.4h2.4a1.4 1.4 0 0 1 1.4 1.4v1.8"/><path d="M6.4 6.6 7.3 19a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.9-12.4"/>',
+  check:'<path d="m5 12.6 4.6 4.6L19 7" stroke-width="2.6"/>',
+  chev:'<path d="m9 5 7 7-7 7"/>',
+  music:'<path d="M9.2 18V5.4l10-1.9V16"/><circle cx="6.4" cy="18" r="2.9"/><circle cx="16.4" cy="16" r="2.9"/>',
+  movie:'<rect x="2.6" y="5" width="18.8" height="14" rx="2.4"/><path d="M2.6 9.6h18.8M7.6 5v4.6M16.4 5v4.6"/>',
+  update:'<path d="M20.4 12a8.4 8.4 0 1 1-2.5-6"/><path d="M20.6 4.4v5.2h-5.2"/>',
+  bell:'<path d="M18 8.6a6 6 0 1 0-12 0c0 6-2.4 7.4-2.4 7.4h16.8S18 14.6 18 8.6"/><path d="M13.7 20.2a2 2 0 0 1-3.4 0"/>',
+  list:'<path d="M4 6.5h11M4 12h11M4 17.5h7"/><path d="m17 13.5 4 2.6-4 2.6z" fill="currentColor" stroke-width="1.4"/>',
+  terminal:'<rect x="2.6" y="4" width="18.8" height="16" rx="2.4"/><path d="m7 9.4 3 2.8-3 2.8M12.6 15.6h4.4"/>',
+  cookie:'<circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="9.6" r="1.2" fill="currentColor" stroke="none"/><circle cx="14.6" cy="11" r="1.2" fill="currentColor" stroke="none"/><circle cx="10.6" cy="15.4" r="1.2" fill="currentColor" stroke="none"/>',
+  link:'<path d="M10.4 13.6a4.4 4.4 0 0 0 6.5.4l2.4-2.4a4.4 4.4 0 0 0-6.2-6.2l-1.4 1.3"/><path d="M13.6 10.4a4.4 4.4 0 0 0-6.5-.4l-2.4 2.4a4.4 4.4 0 0 0 6.2 6.2l1.3-1.3"/>',
+  speed:'<path d="M12 20.4a8.4 8.4 0 1 0-8.4-8.4"/><path d="m12 12 4.6-4.6"/><path d="M3.6 12h2M12 3.6v2M20.4 12h-2"/>',
+  cancel:'<circle cx="12" cy="12" r="9.2"/><path d="m15 9-6 6M9 9l6 6"/>',
+  sub:'<rect x="2.6" y="5" width="18.8" height="14" rx="2.6"/><path d="M6.4 14h5M13.4 14h4.2M6.4 10.6h3M11.4 10.6h6.2"/>',
+  heart:'<path d="M12 20.2s-7.6-4.7-7.6-9.8A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 7.6 3c0 5.1-7.6 9.8-7.6 9.8"/>',
+  queueAdd:'<path d="M3.4 6.4h12M3.4 11h12M3.4 15.6h7"/><path d="M17.6 13.4v7.2M14 17h7.2"/>',
+  user:'<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.6a7.2 7.2 0 0 1 14.4 0"/>',
+  plus:'<path d="M12 5.2v13.6M5.2 12h13.6" stroke-width="2.3"/>',
+  play:'<path d="m7.4 4.8 12 7.2-12 7.2z" stroke-width="1.8" stroke-linejoin="round"/>',
+  open:'<path d="M13.4 4.6h6v6"/><path d="M19.4 4.6 10.6 13.4"/><path d="M18 14v4.6a1.8 1.8 0 0 1-1.8 1.8H5.4a1.8 1.8 0 0 1-1.8-1.8V7.8A1.8 1.8 0 0 1 5.4 6H10"/>',
+};
+function ic(n, cls=''){ return `<svg class="ic ${cls}" viewBox="0 0 24 24">${P[n]||''}</svg>`; }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+/* ============================================================================
+   NAVEGACAO
+   ============================================================================ */
+const viewport = document.getElementById('viewport');
+const SCREENS = {}, WIRE = {};
+
+function syncBackState(){
+  try{
+    const hasScrim = !!document.querySelector('.scrim');
+    const hasStack = Boolean(state.stack && state.stack.length > 1);
+    const canBack = hasStack || hasScrim;
+    if(window.AndroidBridge && typeof window.AndroidBridge.updateBackState === 'function'){
+      window.AndroidBridge.updateBackState(canBack);
+    }
+  }catch(e){}
+}
+window.syncBackState = syncBackState;
+
+window.handleAndroidBack = function(){
+  const s = document.querySelector('.scrim');
+  if(s){
+    closeScrim();
+    syncBackState();
+    return true;
+  }
+  if(state.stack && state.stack.length > 1){
+    back();
+    syncBackState();
+    return true;
+  }
+  syncBackState();
+  return false;
+};
+
+function current(){ return state.stack[state.stack.length-1]; }
+function go(route, opts={}){ state.stack.push(route); paint(opts.up?'anim-up':'anim-in'); syncBackState(); }
+function back(){ if(state.stack.length>1){ state.stack.pop(); paint('anim-in'); } syncBackState(); }
+function paint(anim='anim-in'){
+  const old = viewport.firstElementChild;
+  const el = document.createElement('div');
+  el.className = 'page '+anim;
+  el.innerHTML = SCREENS[current()] ? SCREENS[current()]() : '<div class="section-pad">?</div>';
+  if(old){ old.classList.add('anim-out'); setTimeout(()=>old.remove(),200); }
+  viewport.appendChild(el);
+  if(WIRE[current()]) WIRE[current()](el);
+  document.querySelectorAll('#navRow .pbtn').forEach(b=>b.classList.toggle('on', b.dataset.route===current()));
+  syncBackState();
+}
+
+/* ============================================================================
+   HOME
+   ============================================================================ */
+SCREENS.home = () => {
+  const mode = cfg().mode || 'video';
+  const qn = (state.srv&&state.srv.queue.length)||0;
+  return `
+  <div class="topbar">
+    <button class="icon-btn" id="btnSettings" title="Configuracoes">${ic('settings')}</button>
+    <div style="flex:1"></div>
+    <button class="icon-btn" id="btnTasks" title="Downloads e log">${ic('terminal')}</button>
+    <button class="icon-btn" id="btnQueue" title="Lista de espera" style="position:relative">
+      ${ic('queueAdd')}${qn?`<span class="badge">${qn}</span>`:''}
+    </button>
+  </div>
+  <div class="page-scroll">
+    <div style="padding:20px 24px 0">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="display-title">Video Downloader</div>
+        <div id="topSpinner" style="display:none"><div class="spinner"></div></div>
+      </div>
+      <div class="hint" id="statusLine" style="margin-top:6px;display:none"></div>
+    </div>
+    <div class="section-pad" style="padding-top:20px">
+      <div id="offlineBox"></div>
+      <div id="currentBox"></div>
+      <div class="segmented">
+        <button id="segVideo" class="${mode==='video'?'sel':''}">${ic('movie')} Video</button>
+        <button id="segAudio" class="${mode==='audio'?'sel':''}">${ic('music')} Audio</button>
+      </div>
+      <div class="tf" id="urlField">
+        <input id="urlInput" placeholder="YouTube, YouTube Music ou Spotify" value="${esc(state.url)}" autocomplete="off" spellcheck="false">
+        <label>Link do video</label>
+        <button class="icon-btn small clear" id="btnClear" style="display:${state.url?'grid':'none'}">${ic('close')}</button>
+      </div>
+      <div id="errorBox"></div>
+      <div id="doneBox"></div>
+      <div id="queueBox"></div>
+      <div style="height:190px"></div>
+    </div>
+  </div>
+  <div class="fab-col">
+    <button class="fab" id="fabPaste" title="Colar">${ic('paste')}</button>
+    <button class="fab primary" id="fabDownload" title="Baixar">${ic('download')}</button>
+  </div>`;
+};
+WIRE.home = (el) => {
+  el.querySelector('#btnSettings').onclick = ()=>go('settings');
+  el.querySelector('#btnTasks').onclick = ()=>go('tasks',{up:true});
+  el.querySelector('#btnQueue').onclick = ()=>go('queue',{up:true});
+  el.querySelector('#segVideo').onclick = ()=>switchMode('video');
+  el.querySelector('#segAudio').onclick = ()=>switchMode('audio');
+  const input = el.querySelector('#urlInput');
+  input.oninput = e=>{ state.url=e.target.value; el.querySelector('#btnClear').style.display = state.url?'grid':'none'; };
+  input.onkeydown = e=>{ if(e.key==='Enter'){ input.blur(); startFromInput(); } };
+  el.querySelector('#btnClear').onclick = ()=>{ state.url=''; input.value=''; el.querySelector('#btnClear').style.display='none'; };
+  el.querySelector('#fabPaste').onclick = pasteIntoInput;
+  el.querySelector('#fabDownload').onclick = startFromInput;
+  syncHome();
+};
+async function switchMode(m){
+  await setCfg({mode:m});
+  const el = viewport.lastElementChild;
+  el.querySelector('#segVideo').classList.toggle('sel', m==='video');
+  el.querySelector('#segAudio').classList.toggle('sel', m==='audio');
+  const s = cfg();
+  toast(m==='video' ? `Video ${s.videoRes}p ${s.videoFmt.toUpperCase()}` : `Audio ${s.audioFmt.toUpperCase()} ${s.audioBitrate} kbps`);
+}
+
+function thumbBox(item, big){
+  const t = item.thumbnail;
+  const h = big ? '' : 'width:110px;aspect-ratio:16/9;flex:0 0 auto;';
+  return t
+    ? `<div class="thumb" style="${h}background:#000"><img src="${esc(t)}" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'">${item.duration?`<span class="dur">${esc(item.duration)}</span>`:''}</div>`
+    : `<div class="thumb" style="${h}">${(item.title||'?').slice(0,1).toUpperCase()}${item.duration?`<span class="dur">${esc(item.duration)}</span>`:''}</div>`;
+}
+
+function syncHome(){
+  if(current()!=='home') return;
+  const el = viewport.lastElementChild; if(!el||!el.querySelector('#urlInput')) return;
+  const srv = state.srv;
+  const cur = srv && srv.current;
+  const active = !!cur;
+
+  const qBtn = el.querySelector('#btnQueue');
+  const qn = (srv&&srv.queue.length)||0;
+  const b = qBtn.querySelector('.badge');
+  if(qn){ if(b) b.textContent = qn; else qBtn.insertAdjacentHTML('beforeend',`<span class="badge">${qn}</span>`); }
+  else if(b) b.remove();
+
+  el.querySelector('#offlineBox').innerHTML = state.online ? '' :
+    `<div class="errbox" style="background:var(--surface-container-high);color:var(--on-surface)">
+       <div class="et">${ic('info')} Backend desligado</div>
+       <div style="font-size:12.5px;margin-top:6px;line-height:1.5">Rode <b>python server.py</b> na pasta prototype para o yt-dlp funcionar.</div>
+     </div>`;
+
+  el.querySelector('#topSpinner').style.display = (active||state.busyInfo) ? 'block' : 'none';
+  const sl = el.querySelector('#statusLine');
+  if(state.busyInfo){ sl.style.display='block'; sl.textContent='Obtendo informacoes do video...'; }
+  else if(active){ sl.style.display='block'; sl.textContent = cur.status==='downloading' ? `Baixando ${Math.round(cur.progress)}%` : (cur.text||'Processando...'); }
+  else sl.style.display='none';
+
+  /* download em andamento */
+  const cb = el.querySelector('#currentBox');
+  if(active){
+    cb.innerHTML = `
+      <div class="card">
+        ${thumbBox(cur, true)}
+        <div class="vc-title">${esc(cur.title)}</div>
+        <div class="vc-sub">${esc(cur.uploader||'')}${cur.size?' &middot; '+esc(cur.size):''}</div>
+        <div class="linear ${cur.status==='processing'?'indeterminate':''}"><i style="width:${Math.max(2,cur.progress||0)}%"></i></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+          <div class="vc-sub" style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.text||'')}</div>
+          <button class="btn text" id="btnCancel" style="font-size:12.5px;flex:0 0 auto;padding:8px 10px">Cancelar</button>
+        </div>
+      </div>`;
+    cb.querySelector('#btnCancel').onclick = async()=>{ await post('/api/cancel'); toast('Cancelando...'); };
+  } else cb.innerHTML='';
+
+  /* erro de leitura de link */
+  const eb = el.querySelector('#errorBox');
+  if(state.lastError){
+    eb.innerHTML = `<div class="errbox">
+      <div class="et">${ic('info')} Nao deu para ler o link</div>
+      <div class="er">${esc(state.lastError)}</div>
+      <div style="margin-top:10px"><button class="btn tonal" id="btnErrClose" style="font-size:12.5px;padding:8px 16px">Fechar</button></div>
+    </div>`;
+    eb.querySelector('#btnErrClose').onclick = ()=>{ state.lastError=null; syncHome(); };
+  } else eb.innerHTML='';
+
+  /* ultimo concluido */
+  const db = el.querySelector('#doneBox');
+  const last = srv && srv.history[0];
+  if(!active && last){
+    const ok = last.status==='done', skipped = last.status==='skipped';
+    db.innerHTML = `
+      <div class="card">
+        <div style="display:flex;gap:12px">
+          ${thumbBox(last,false)}
+          <div style="flex:1;min-width:0">
+            <div class="vc-title" style="margin:0 0 4px">${esc(last.title)}</div>
+            <div class="vc-sub" style="color:${ok?'var(--primary)':skipped?'var(--on-surface-variant)':'var(--error)'};display:flex;align-items:center;gap:6px">
+              ${ok?ic('check'):skipped?ic('info'):ic('cancel')} ${ok?'Concluido':esc((last.text||'falhou').slice(0,60))}
+            </div>
+          </div>
+        </div>
+        ${(ok||skipped)&&last.file?`<div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn tonal" id="btnOpenFile" style="font-size:12.5px;padding:8px 16px">${ic('open')} Abrir pasta</button>
+        </div>`:''}
+      </div>`;
+    const of = db.querySelector('#btnOpenFile');
+    if(of) of.onclick = ()=>fetch('/api/open?path='+encodeURIComponent(last.file));
+  } else db.innerHTML='';
+
+  /* fila resumida */
+  const qb = el.querySelector('#queueBox');
+  if(qn){
+    qb.innerHTML = `
+      <div style="padding-top:4px">
+        <div style="display:flex;align-items:center">
+          <div style="flex:1;font-size:15px;font-weight:600">Aguardando download</div>
+          <button class="btn text" id="btnOpenQueue" style="font-size:13px">Abrir lista</button>
+        </div>
+        <div class="hint" style="margin-bottom:6px">Fila &middot; ${qn}</div>
+        ${srv.queue.slice(0,4).map((q,i)=>`
+          <div style="display:flex;align-items:center;gap:10px;padding:5px 0">
+            <div style="width:24px;height:24px;border-radius:8px;background:var(--surface-container-high);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--on-surface-variant)">${i+1}</div>
+            <div style="flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(q.title)}</div>
+          </div>`).join('')}
+        ${qn>4?`<div class="hint" style="padding-left:34px">+ ${qn-4} itens</div>`:''}
+      </div>`;
+    qb.querySelector('#btnOpenQueue').onclick = ()=>go('queue',{up:true});
+  } else qb.innerHTML='';
+}
+
+/* ============================================================================
+   CLIPBOARD E FLUXO: LER LINK -> BAIXAR
+   ============================================================================ */
+function looksLikeUrl(u){ return /^https?:\/\/\S+$/i.test((u||'').trim()); }
+
+let lastPastedUrl = '';
+
+function extractUrlFromText(text) {
+  if (!text) return '';
+  const trimmed = String(text).trim();
+  const matchWithScheme = trimmed.match(/https?:\/\/[^\s]+/i);
+  if (matchWithScheme) return matchWithScheme[0].trim();
+
+  const matchSchemeless = trimmed.match(/(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:\/[^\s]*)?/i);
+  if (matchSchemeless) {
+    const candidate = matchSchemeless[0];
+    if (/^(youtu\.be|youtube\.com|instagram\.com|tiktok\.com|spotify\.com|x\.com|twitter\.com|facebook\.com|threads\.net|twitch\.tv|vimeo\.com|soundcloud\.com|dailymotion\.com|reddit\.com|bilibili\.com)/i.test(candidate)) {
+      return 'https://' + candidate;
+    }
+  }
+  return '';
+}
+
+async function getSystemClipboardText() {
+  // 1. AndroidBridge nativo (injetado pelo WebUiActivity)
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === 'function') {
+      const t = window.AndroidBridge.getClipboardText();
+      if (typeof t === 'string' && t.length > 0) return t;
+    }
+  } catch(e) {
+    console.warn('AndroidBridge getClipboardText erro:', e);
+  }
+
+  // 2. Servidor local /api/clipboard
+  try {
+    const res = await fetch('/api/clipboard');
+    if (res.ok) {
+      const data = await res.json();
+      if (typeof data.text === 'string' && data.text.length > 0) return data.text;
+    }
+  } catch(e) {}
+
+  // 3. Fallback padrao do navegador
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      return await navigator.clipboard.readText();
+    }
+  } catch(e) {}
+
+  return '';
+}
+
+// Polyfill para navigator.clipboard.readText
+if (typeof navigator !== 'undefined') {
+  if (!navigator.clipboard) navigator.clipboard = {};
+  const origReadText = typeof navigator.clipboard.readText === 'function' ? navigator.clipboard.readText.bind(navigator.clipboard) : null;
+  navigator.clipboard.readText = async function() {
+    const sys = await getSystemClipboardText();
+    if (sys) return sys;
+    if (origReadText) {
+      try { return await origReadText(); } catch(e) { return ''; }
+    }
+    return '';
+  };
+}
+
+function resolveAutoPaste(clipboardUrl, currentUrl, lastPasted) {
+  if (!clipboardUrl) return null;
+  if (currentUrl === clipboardUrl) return null;
+  // Se o campo ja tem algo digitado pelo usuario (diferente do que o app colou), preserva
+  if (currentUrl.length > 0 && currentUrl !== lastPasted) return null;
+  return clipboardUrl;
+}
+
+async function checkAutoPaste(force = false) {
+  if (current() !== 'home') return;
+  let txt = '';
+  try {
+    txt = await getSystemClipboardText();
+  } catch(e) {
+    return;
+  }
+  let link = extractUrlFromText(txt);
+  if (!link) {
+    const candidate = (txt || '').trim().split(/\s+/)[0];
+    if (looksLikeUrl(candidate)) link = candidate;
+  }
+  if (!link || !looksLikeUrl(link)) return;
+
+  const currentUrl = (state.url || '').trim();
+  const target = force ? link : resolveAutoPaste(link, currentUrl, lastPastedUrl);
+  if (!target) {
+    if (link && currentUrl === link) lastPastedUrl = link;
+    return;
+  }
+
+  state.url = target;
+  lastPastedUrl = target;
+  const el = viewport.lastElementChild;
+  if (el) {
+    const input = el.querySelector('#urlInput');
+    if (input) input.value = target;
+    const btn = el.querySelector('#btnClear');
+    if (btn) btn.style.display = 'grid';
+  }
+  toast('Link colado da área de transferência');
+}
+window.checkAutoPaste = checkAutoPaste;
+
+async function pasteIntoInput(){
+  let txt = '';
+  try {
+    txt = await getSystemClipboardText();
+  } catch(e) {
+    txt = '';
+  }
+  let u = extractUrlFromText(txt);
+  if (!u) {
+    const candidate = (txt || '').trim().split(/\s+/)[0];
+    if (looksLikeUrl(candidate)) u = candidate;
+  }
+  if (!u || !looksLikeUrl(u)) {
+    toast('Nenhum link encontrado na área de transferência');
+    return;
+  }
+  state.url = u;
+  lastPastedUrl = u;
+  const el = viewport.lastElementChild;
+  if (el) {
+    const input = el.querySelector('#urlInput');
+    if (input) input.value = u;
+    const btn = el.querySelector('#btnClear');
+    if (btn) btn.style.display = 'grid';
+  }
+  toast('Link colado');
+}
+
+async function startFromInput(){
+  const url = (state.url||'').trim();
+  if(!url){ toast('Cole um link primeiro'); return; }
+  if(!looksLikeUrl(url)){ toast('Isso nao e um link'); return; }
+  state.lastError = null;
+  state.busyInfo = true; syncHome();
+  let info;
+  try{ info = await api('/api/info?url='+encodeURIComponent(url)); }
+  catch(e){ state.busyInfo=false; state.lastError='Backend nao respondeu: '+e.message; syncHome(); return; }
+  state.busyInfo = false;
+  if(info.error){ state.lastError = info.error; syncHome(); return; }
+
+  state.formats = {title: info.video.title, url, video: info.formats.video, audio: info.formats.audio};
+
+  if(info.kind==='both' && info.playlist && state.localPrefs.downloadPlaylist){
+    openPlaylistChoice(info);
+    return;
+  }
+  if(info.source==='spotify'){
+    toast('Spotify e protegido: o audio vem da faixa equivalente no YouTube, com as tags do Spotify');
+  }
+  if(state.localPrefs.selectFormatBefore && info.source!=='spotify'){ go('formats',{up:true}); return; }
+  await enqueue([info.video], null, null, info.source==='spotify');
+}
+
+async function enqueue(entries, playlistTitle, formatId, forceAudio){
+  const r = await post('/api/queue/add', {
+    entries: entries.map(e=>({url:e.url, title:e.title, uploader:e.uploader, duration:e.duration, thumbnail:e.thumbnail, size:e.size, album:e.album})),
+    mode: forceAudio ? 'audio' : cfg().mode, playlistTitle, formatId, start:true
+  });
+  await refresh();
+  toast(r.added===1 ? 'Baixando: '+ (entries[0].title||'').slice(0,28) : r.added+' itens na fila');
+  return r;
+}
+
+function openPlaylistChoice(info){
+  const pl = info.playlist;
+  const puro = !/[?&]v=/.test(state.url);   // link de playlist pura, sem video especifico
+  const d = scrim(`<div class="dialog"><h3>Playlist encontrada</h3>
+    <p><b>${esc(pl.title)}</b><br>${pl.count} video(s) identificado(s). O que voce quer baixar?</p>
+    <div class="actions" style="flex-direction:column;align-items:stretch;gap:6px">
+      <button class="btn" data-all>Baixar todos os ${pl.count}</button>
+      <button class="btn tonal" data-some>Escolher quais</button>
+      ${puro?'':'<button class="btn tonal" data-one>Somente este video</button>'}
+      <button class="btn text" data-close>Nenhum, cancelar</button>
+    </div></div>`);
+  d.querySelector('[data-close]').onclick = closeScrim;
+  const one = d.querySelector('[data-one]');
+  if(one) one.onclick = ()=>{ closeScrim(); enqueue([info.video]); };
+  d.querySelector('[data-all]').onclick = async()=>{
+    closeScrim();
+    await enqueue(pl.entries, pl.title);
+  };
+  d.querySelector('[data-some]').onclick = ()=>{
+    closeScrim();
+    state.playlist = {title: pl.title, entries: pl.entries, sel: new Set(pl.entries.map((_,i)=>i))};
+    go('playlist',{up:true});
+  };
+}
+
+/* ============================================================================
+   LISTA DE ESPERA
+   ============================================================================ */
+SCREENS.queue = () => {
+  const q = (state.srv&&state.srv.queue)||[];
+  const cur = state.srv&&state.srv.current;
+  return `
+  <div class="topbar">
+    <button class="icon-btn" data-back>${ic('back')}</button>
+    <div class="title">Lista de espera</div>
+    <div style="flex:1"></div>
+    ${q.length?`<button class="icon-btn" id="qClear" title="Limpar tudo">${ic('trash')}</button>`:''}
+  </div>
+  <div class="page-scroll">
+    ${cur?`<div style="padding:0 20px 10px">
+      <div class="card" style="background:var(--primary-container);color:var(--on-primary-container);margin:0">
+        <div style="font-size:11.5px;font-weight:800;letter-spacing:.6px;opacity:.8">BAIXANDO AGORA</div>
+        <div style="font-size:14px;font-weight:600;margin:4px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.title)}</div>
+        <div class="linear" style="background:rgba(0,0,0,.18)"><i style="width:${Math.max(2,cur.progress||0)}%"></i></div>
+        <div style="font-size:11.5px;margin-top:6px;opacity:.9">${esc(cur.text||'')}</div>
+      </div></div>`:''}
+    <div style="padding:0 20px 12px" class="hint">
+      ${q.length ? q.length+' link(s) aguardando. Baixam um a um, na ordem.' : 'Nenhum link na fila.'}
+    </div>
+    ${q.length===0 ? `
+      <div style="padding:50px 30px;text-align:center;color:var(--on-surface-variant)">
+        <div style="opacity:.35;margin-bottom:14px">${ic('queueAdd')}</div>
+        <div style="font-size:14.5px;font-weight:500">Fila vazia</div>
+        <div class="hint" style="margin-top:8px;line-height:1.55">Toque no <b>+</b> para colar links.<br>O que estiver copiado entra automaticamente.</div>
+      </div>` :
+      q.map((it,i)=>`
+      <div class="qitem">
+        <div class="num">${i+1}</div>
+        <div class="qi"><b>${esc(it.title)}</b><span>${esc(it.url)}</span></div>
+        <button class="icon-btn small" data-up="${it.id}" ${i===0?'style="opacity:.3;pointer-events:none"':''}>&#9650;</button>
+        <button class="icon-btn small" data-rm="${it.id}">${ic('close')}</button>
+      </div>`).join('')}
+    <div style="height:170px"></div>
+  </div>
+  ${q.length&&!cur?`
+  <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 20px;background:var(--surface-container);display:flex;gap:10px;align-items:center">
+    <div style="flex:1;font-size:12.5px;color:var(--on-surface-variant)">${cfg().mode==='audio'?(cfg().audioFmt||'mp3').toUpperCase()+' '+cfg().audioBitrate+' kbps':cfg().videoRes+'p '+(cfg().videoFmt||'mp4')}</div>
+    <button class="btn" id="qStart">${ic('play')} Iniciar fila</button>
+  </div>`:''}
+  <div class="fab-col" style="bottom:${q.length&&!cur?'88px':'20px'}">
+    <button class="fab primary" id="qAdd" title="Adicionar link">${ic('plus')}</button>
+  </div>`;
+};
+WIRE.queue = (el)=>{
+  wireCommon(el);
+  el.querySelector('#qAdd').onclick = openAddUrl;
+  const c = el.querySelector('#qClear');
+  if(c) c.onclick = async()=>{ await post('/api/queue/clear'); await refresh(); paint('anim-in'); toast('Fila limpa'); };
+  const s = el.querySelector('#qStart');
+  if(s) s.onclick = async()=>{ await post('/api/queue/start'); await refresh(); toast('Fila iniciada'); };
+  el.querySelectorAll('[data-rm]').forEach(b=> b.onclick = async()=>{ await post('/api/queue/remove',{id:b.dataset.rm}); await refresh(); paint('anim-in'); });
+  el.querySelectorAll('[data-up]').forEach(b=> b.onclick = async()=>{ await post('/api/queue/move',{id:b.dataset.up}); await refresh(); paint('anim-in'); });
+};
+
+function openAddUrl(){
+  const d = scrim(`<div class="dialog" style="width:330px">
+    <h3>Adicionar links</h3>
+    <p style="margin-bottom:10px">Um link por linha. O que estiver copiado ja vem preenchido.</p>
+    <textarea id="urlsBox" placeholder="https://www.youtube.com/watch?v=..."></textarea>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button class="chip" id="btnPasteClip">${ic('paste')} Colar do clipboard</button>
+    </div>
+    <div class="actions">
+      <button class="btn text" data-close>Cancelar</button>
+      <button class="btn" data-ok>Adicionar</button>
+    </div></div>`);
+  const box = d.querySelector('#urlsBox');
+  const pasteMulti = async (isManualClick) => {
+    let t = '';
+    try {
+      t = await getSystemClipboardText();
+    } catch(e) {
+      if (isManualClick) toast('Erro ao acessar área de transferência');
+      return;
+    }
+    const text = String(t || '');
+    const matches = text.match(/https?:\/\/[^\s]+/gi) || [];
+    const found = matches.filter(looksLikeUrl);
+    if (!found.length) {
+      if (isManualClick) toast('Nada de link no clipboard');
+      return;
+    }
+    if (isManualClick) {
+      box.value = (box.value.trim() ? box.value.trim() + '\n' : '') + found.join('\n');
+      toast(found.length + ' link(s) colado(s)');
+    } else {
+      if (!box.value.trim()) {
+        box.value = found.join('\n');
+        toast(found.length + ' link(s) da área de transferência');
+      }
+    }
+  };
+
+  pasteMulti(false);
+  d.querySelector('#btnPasteClip').onclick = () => pasteMulti(true);
+  d.querySelector('[data-close]').onclick = closeScrim;
+  d.querySelector('[data-ok]').onclick = async()=>{
+    const urls = box.value.split(/\s+/).map(s=>s.trim()).filter(Boolean);
+    const valid = urls.filter(looksLikeUrl);
+    closeScrim();
+    if(!valid.length){ toast('Nenhum link valido'); return; }
+    await post('/api/queue/add', {entries: valid.map(u=>({url:u})), mode: cfg().mode, start:true});
+    await refresh(); paint('anim-in');
+    toast(valid.length+' adicionado(s)'+(urls.length-valid.length?', '+(urls.length-valid.length)+' ignorado(s)':''));
+  };
+  setTimeout(()=>box.focus(),60);
+}
+
+/* ============================================================================
+   PLAYLIST REAL
+   ============================================================================ */
+SCREENS.playlist = () => {
+  const pl = state.playlist, sel = pl.sel;
+  return `
+  ${bar('Selecionar itens')}
+  <div style="padding:0 24px 8px">
+    <div style="font-size:15px;font-weight:600;line-height:1.3">${esc(pl.title)}</div>
+    <div class="hint">${pl.entries.length} itens &middot; ${sel.size} selecionados</div>
+    <div class="chips" style="margin-top:10px">
+      <button class="chip" id="chAll">Tudo</button>
+      <button class="chip" id="chNone">Limpar</button>
+      <button class="chip" id="chInv">Inverter</button>
+    </div>
+  </div>
+  <div class="page-scroll">
+    ${pl.entries.map((e,i)=>`
+      <div class="track" data-i="${i}">
+        <div class="cbx ${sel.has(i)?'on':''}">${sel.has(i)?ic('check'):''}</div>
+        <div class="tt" style="background:#000;overflow:hidden">${e.thumbnail?`<img src="${esc(e.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:String(i+1)}</div>
+        <div class="ti"><b>${esc(e.title)}</b><span>${esc(e.uploader||'')}${e.duration?' &middot; '+esc(e.duration):''}</span></div>
+      </div>`).join('')}
+    <div style="height:100px"></div>
+  </div>
+  <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 20px;background:var(--surface-container);display:flex;gap:10px;align-items:center">
+    <div style="flex:1;font-size:12.5px;color:var(--on-surface-variant)">${sel.size} de ${pl.entries.length}</div>
+    <button class="btn" id="btnDlSel" ${sel.size?'':'disabled'}>Baixar ${sel.size}</button>
+  </div>`;
+};
+WIRE.playlist = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('.track').forEach(t=> t.onclick = ()=>{
+    const i=+t.dataset.i, s=state.playlist.sel;
+    s.has(i)?s.delete(i):s.add(i); paint('anim-in');
+  });
+  el.querySelector('#chAll').onclick = ()=>{ state.playlist.sel=new Set(state.playlist.entries.map((_,i)=>i)); paint('anim-in'); };
+  el.querySelector('#chNone').onclick = ()=>{ state.playlist.sel=new Set(); paint('anim-in'); };
+  el.querySelector('#chInv').onclick = ()=>{ const s=state.playlist.sel; state.playlist.sel=new Set(state.playlist.entries.map((_,i)=>i).filter(i=>!s.has(i))); paint('anim-in'); };
+  const b = el.querySelector('#btnDlSel');
+  if(b) b.onclick = async()=>{
+    const items = [...state.playlist.sel].sort((a,b)=>a-b).map(i=>state.playlist.entries[i]);
+    state.stack=['home']; paint('anim-in');
+    await enqueue(items, state.playlist.title, null, /open\.spotify\.com/.test(items[0] && items[0].url || ''));
+  };
+};
+
+/* ============================================================================
+   FORMATOS REAIS
+   ============================================================================ */
+SCREENS.formats = () => {
+  const f = state.formats||{video:[],audio:[]};
+  return `
+  ${bar('Selecionar formato')}
+  <div class="page-scroll">
+    <div style="padding:0 24px 6px" class="hint">${esc(f.title||'')}</div>
+    <div class="subtitle">Video</div>
+    ${f.video.map(x=>fmtRow(x,'movie')).join('')||'<div class="hint" style="padding:0 24px">nenhum</div>'}
+    <div class="subtitle">Somente audio</div>
+    ${f.audio.map(x=>fmtRow(x,'music')).join('')||'<div class="hint" style="padding:0 24px">nenhum</div>'}
+    <div style="height:24px"></div>
+  </div>`;
+};
+function fmtRow(f,icon){
+  return `<button class="pref" data-fmt="${esc(f.id)}">
+    <span class="ic-wrap">${ic(icon)}</span>
+    <span class="txt"><span class="t">${esc(f.res)}</span>
+    <span class="d">${esc(f.ext)} &middot; ${esc(f.codec)}${f.size?' &middot; '+esc(f.size):''} &middot; itag ${esc(f.id)}</span></span>
+  </button>`;
+}
+WIRE.formats = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('[data-fmt]').forEach(b=> b.onclick = async()=>{
+    const f = state.formats;
+    state.stack=['home']; paint('anim-in');
+    await post('/api/queue/add', {entries:[{url:f.url, title:f.title}], mode:cfg().mode, formatId:b.dataset.fmt, start:true});
+    await refresh(); toast('Baixando no formato '+b.dataset.fmt);
+  });
+};
+
+/* ============================================================================
+   DOWNLOADS (HISTORICO) E LOG
+   ============================================================================ */
+SCREENS.tasks = () => {
+  const h = (state.srv&&state.srv.history)||[];
+  const cur = state.srv&&state.srv.current;
+  return `
+  <div class="topbar">
+    <button class="icon-btn" data-back>${ic('back')}</button>
+    <div class="title">Downloads</div>
+    <div style="flex:1"></div>
+    ${h.length?`<button class="icon-btn" id="hClear">${ic('trash')}</button>`:''}
+  </div>
+  <div class="page-scroll">
+    ${cur?`<button class="pref" data-task="${cur.id}">
+      <span class="ic-wrap"><div class="spinner"></div></span>
+      <span class="txt"><span class="t">${esc(cur.title)}</span><span class="d">${Math.round(cur.progress||0)}% &middot; ${esc(cur.text||'')}</span></span>
+    </button>`:''}
+    ${h.length===0&&!cur ? `<div style="padding:60px 24px;text-align:center;color:var(--on-surface-variant)">
+        <div style="opacity:.4;margin-bottom:12px">${ic('terminal')}</div>
+        <div style="font-size:14px">Nenhum download ainda</div>
+        <div class="hint" style="margin-top:6px">O log real do yt-dlp aparece aqui</div>
+      </div>` :
+      h.map(t=>`
+      <button class="pref" data-task="${t.id}">
+        <span class="ic-wrap" style="color:${t.status==='done'?'var(--primary)':t.status==='skipped'?'var(--on-surface-variant)':'var(--error)'}">${t.status==='done'?ic('check'):t.status==='skipped'?ic('info'):ic('cancel')}</span>
+        <span class="txt"><span class="t">${esc(t.title)}</span>
+        <span class="d">${t.status==='done'?esc(t.file||''):esc((t.text||'').slice(0,90))}</span></span>
+      </button>`).join('')}
+    <div style="height:24px"></div>
+  </div>`;
+};
+WIRE.tasks = (el)=>{
+  wireCommon(el);
+  const c = el.querySelector('#hClear');
+  if(c) c.onclick = async()=>{ await post('/api/history/clear'); await refresh(); paint('anim-in'); };
+  el.querySelectorAll('[data-task]').forEach(b=> b.onclick = async()=>{
+    state.openTaskId = b.dataset.task;
+    const r = await api('/api/log?id='+encodeURIComponent(state.openTaskId));
+    state.openTaskLog = r.log;
+    go('log',{up:true});
+  });
+};
+SCREENS.log = () => `
+  ${bar('Log do yt-dlp')}
+  <div class="page-scroll">
+    <div style="padding:0 20px 12px">
+      <div class="console">${esc(state.openTaskLog.join('\n'))||'(vazio)'}</div>
+      <div style="height:24px"></div>
+    </div>
+  </div>`;
+WIRE.log = wireCommon;
+
+/* ============================================================================
+   CONTA GOOGLE (login por cookies)
+   ============================================================================ */
+state.auth = {logged:false, reason:'', liked:0, windowOpen:false, hasFile:false, busy:false};
+state.mylists = null;
+state.sp = {logged:false, user:'', reason:''};
+state.splists = null;
+
+async function loadSpotify(){
+  try{ state.sp = Object.assign(state.sp, await api('/api/spotify/status')); }
+  catch(e){ state.sp.reason = e.message; }
+}
+
+async function loadAuth(){
+  try{ state.auth = Object.assign(state.auth, await api('/api/login/status')); }
+  catch(e){ state.auth.reason = e.message; }
+}
+
+SCREENS.account = () => {
+  const a = state.auth, sp = state.sp;
+  return `
+  ${bar('Contas')}
+  <div class="page-scroll">
+    <div style="padding:16px 24px 8px">
+      <div class="card" style="background:${a.logged?'var(--primary-container)':'var(--surface-container)'};color:${a.logged?'var(--on-primary-container)':'var(--on-surface)'}">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.15);display:grid;place-items:center">${ic('user')}</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:15px;font-weight:700">${a.logged?'Conectado':'Nao conectado'}</div>
+            <div style="font-size:12px;opacity:.85;margin-top:2px">
+              ${(a.sites&&a.sites.length) ? 'Contas conectadas: '+esc(a.sites.join(', ')) : esc((a.reason||'faca login para baixar conteudo privado').slice(0,70))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="padding:0 24px 8px">
+      <div class="hint" style="line-height:1.6;margin-bottom:12px">
+        O login abre no <b>navegador interno do app</b>. Voce digita email e senha direto na pagina oficial do site
+        e toca em <b>Concluir</b> no topo. O app guarda so os cookies de sessao e usa no yt-dlp para baixar
+        videos, playlists privadas e conteudo restrito da sua conta.
+      </div>
+      ${a.busy?'<div class="hint">trabalhando...</div>':''}
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn" data-login="google">${ic('open')} Entrar na conta Google / YouTube</button>
+        <button class="btn tonal" data-login="instagram">${ic('open')} Entrar no Instagram</button>
+        <button class="btn tonal" data-login="facebook">${ic('open')} Entrar no Facebook</button>
+        <button class="btn tonal" data-login="tiktok">${ic('open')} Entrar no TikTok</button>
+        <button class="btn text" id="btnSaveLogin">${ic('check')} Atualizar status do login</button>
+        ${a.logged?`<button class="btn tonal" id="btnMyLists">${ic('list')} Minhas playlists (inclusive privadas)</button>`:''}
+        <button class="btn text" id="btnImport">Importar cookies.txt manualmente</button>
+        ${a.hasFile?`<button class="btn text" id="btnLogout" style="color:var(--error)">Sair e apagar cookies</button>`:''}
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    ${swSrv('useCookies','Usar login nos downloads','Manda os cookies salvos para o yt-dlp em todo download')}
+
+    <div class="divider"></div>
+    <div class="subtitle" style="color:#1DB954">Spotify</div>
+    <div style="padding:0 24px 8px">
+      <div class="card" style="background:${sp.logged?'rgba(29,185,84,.16)':'var(--surface-container)'};border:1px solid ${sp.logged?'rgba(29,185,84,.5)':'transparent'}">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:40px;height:40px;border-radius:50%;background:#1DB954;display:grid;place-items:center;color:#06280f">${ic('music')}</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:14.5px;font-weight:700">${sp.logged?esc(sp.user||'Conectado'):'Nao conectado'}</div>
+            <div style="font-size:12px;color:var(--on-surface-variant);margin-top:2px">
+              ${sp.logged? esc((sp.product||'conta')+' · '+(sp.country||'')) : esc((sp.reason||'entre para ver suas playlists').slice(0,64))}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="hint" style="line-height:1.6;margin:10px 0">
+        O Spotify tem DRM e nao entrega o audio. O login serve para ler suas playlists e curtidas;
+        cada faixa e baixada da versao equivalente no YouTube com as tags e a capa do Spotify.
+      </div>
+      <div class="hint" style="line-height:1.6">No celular nao precisa de login no Spotify: cole o link da faixa, album ou playlist no campo de link.</div>
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+};
+WIRE.account = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('[data-login]').forEach(b => b.onclick = async()=>{
+    const r = await post('/api/login/start',{site:b.dataset.login});
+    if(!r.ok) toast('Falhou: '+(r.error||''));
+  });
+  el.querySelector('#btnSaveLogin').onclick = async()=>{
+    state.auth.busy = true; paint('anim-in');
+    const r = await post('/api/login/save');
+    state.auth.busy = false;
+    Object.assign(state.auth, r);
+    paint('anim-in');
+    toast((r.sites&&r.sites.length) ? `Login salvo: ${r.sites.join(', ')}` : 'Nenhuma conta conectada: '+esc((r.error||r.reason||'').slice(0,60)));
+  };
+  const ml = el.querySelector('#btnMyLists');
+  if(ml) ml.onclick = async()=>{
+    toast('Buscando suas playlists...');
+    const r = await api('/api/mylists');
+    if(r.error){ toast('Erro: '+r.error.slice(0,60)); return; }
+    state.mylists = r.playlists;
+    go('mylists',{up:true});
+  };
+  el.querySelector('#btnImport').onclick = ()=>{
+    const d = scrim(`<div class="dialog" style="width:330px"><h3>Importar cookies.txt</h3>
+      <p>Cole o conteudo de um cookies.txt exportado do navegador (formato Netscape).</p>
+      <textarea id="ck" placeholder="# Netscape HTTP Cookie File"></textarea>
+      <div class="actions"><button class="btn text" data-close>Cancelar</button><button class="btn" data-ok>Importar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelector('[data-ok]').onclick = async()=>{
+      const t = d.querySelector('#ck').value; closeScrim();
+      const r = await post('/api/login/import',{text:t});
+      Object.assign(state.auth, r); paint('anim-in');
+      toast(r.logged ? 'Login importado com sucesso' : 'Nao autenticou: '+esc((r.error||r.reason||'').slice(0,60)));
+    };
+    setTimeout(()=>d.querySelector('#ck').focus(),60);
+  };
+  const sps = el.querySelector('#spSave');
+  if(sps) sps.onclick = async()=>{
+    toast('Lendo a sessao do Spotify...');
+    const r = await post('/api/spotify/login/save');
+    Object.assign(state.sp, r, {logged: !!r.logged});
+    paint('anim-in');
+    toast(r.logged ? 'Spotify conectado: '+(r.user||'') : 'Nao conectou: '+esc((r.error||r.reason||'').slice(0,60)));
+  };
+  const sl = el.querySelector('#spLists');
+  if(sl) sl.onclick = async()=>{
+    toast('Buscando suas playlists do Spotify...');
+    const r = await api('/api/spotify/mylists');
+    if(r.error){ toast('Erro: '+r.error.slice(0,60)); return; }
+    state.splists = r.playlists;
+    go('splists',{up:true});
+  };
+  const so = el.querySelector('#spOut');
+  if(so) so.onclick = async()=>{
+    await post('/api/spotify/logout');
+    state.sp = {logged:false,user:'',reason:'sessao encerrada'};
+    paint('anim-in'); toast('Spotify desconectado');
+  };
+  const lo = el.querySelector('#btnLogout');
+  if(lo) lo.onclick = async()=>{
+    await post('/api/login/logout',{wipeProfile:false});
+    await loadAuth(); paint('anim-in'); toast('Cookies apagados');
+  };
+};
+
+SCREENS.splists = () => {
+  const ls = state.splists||[];
+  return `
+  ${bar('Playlists do Spotify')}
+  <div class="page-scroll">
+    <div style="padding:0 24px 10px" class="hint">${ls.length} lista(s) da conta ${esc(state.sp.user||'')}</div>
+    ${ls.map(l=>`
+      <div class="track" data-sp="${esc(l.url)}">
+        <div class="tt" style="background:#000;overflow:hidden">${l.thumbnail?`<img src="${esc(l.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:ic('music')}</div>
+        <div class="ti"><b>${esc(l.title)}</b><span>${l.count!=null? l.count+' faixas':'suas curtidas'}${l.owner?' · '+esc(l.owner):''}</span></div>
+        <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span>
+      </div>`).join('')||'<div class="hint" style="padding:40px 24px;text-align:center">nenhuma playlist</div>'}
+    <div style="height:24px"></div>
+  </div>`;
+};
+WIRE.splists = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('[data-sp]').forEach(b=> b.onclick = async()=>{
+    toast('Lendo as faixas...');
+    const info = await api('/api/info?url='+encodeURIComponent(b.dataset.sp));
+    if(info.error || !info.playlist){ toast('Erro: '+((info.error||'sem faixas')).slice(0,60)); return; }
+    state.playlist = {title: info.playlist.title, entries: info.playlist.entries, sel:new Set(info.playlist.entries.map((_,i)=>i))};
+    go('playlist',{up:true});
+  });
+};
+
+SCREENS.mylists = () => {
+  const ls = state.mylists||[];
+  return `
+  ${bar('Minhas playlists')}
+  <div class="page-scroll">
+    <div style="padding:0 24px 10px" class="hint">${ls.length} playlist(s) da sua conta</div>
+    ${ls.map(l=>`
+      <div class="track" data-pl="${esc(l.url)}">
+        <div class="tt" style="background:#000;overflow:hidden">${l.thumbnail?`<img src="${esc(l.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:ic('list')}</div>
+        <div class="ti"><b>${esc(l.title)}</b><span>${l.count? l.count+' videos':'playlist'}</span></div>
+        <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span>
+      </div>`).join('')||'<div class="hint" style="padding:40px 24px;text-align:center">nenhuma playlist encontrada</div>'}
+    <div style="height:24px"></div>
+  </div>`;
+};
+WIRE.mylists = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('[data-pl]').forEach(b=> b.onclick = async()=>{
+    toast('Lendo a playlist...');
+    const info = await api('/api/info?url='+encodeURIComponent(b.dataset.pl));
+    if(info.error || !info.playlist){ toast('Erro: '+((info.error||info.playlistError||'sem itens')).slice(0,60)); return; }
+    state.playlist = {title: info.playlist.title, entries: info.playlist.entries, sel:new Set(info.playlist.entries.map((_,i)=>i))};
+    go('playlist',{up:true});
+  });
+};
+
+/* ============================================================================
+   CONFIGURACOES
+   ============================================================================ */
+SCREENS.settings = () => `
+  ${bar('Configuracoes')}
+  <div class="page-scroll">
+    <div style="padding:8px 24px 20px"><div class="display-title" style="font-size:30px">Configuracoes</div></div>
+    ${prefRow('user','Contas','Google/YouTube, Instagram, Facebook e TikTok no navegador interno','account')}
+    ${prefRow('tune','Geral','Playlists, formato antes de baixar, SponsorBlock','general')}
+    ${prefRow('movie','Formato e qualidade','Resolucao, MP3 e metadados ID3','format')}
+    ${prefRow('folder','Pasta de download','Onde os arquivos sao salvos','directory')}
+    ${prefRow('wifi','Rede','Limite de velocidade','network')}
+    ${prefRow('palette','Aparencia','Tema e cores','appearance')}
+    ${prefRow('info','Sobre','Versao do yt-dlp e do app','about')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.settings = wireCommon;
+
+SCREENS.general = () => `
+  ${bar('Geral')}
+  <div class="page-scroll">
+    <div class="subtitle">Downloads</div>
+    ${swLocal('downloadPlaylist','Perguntar sobre playlist','Quando o link tiver lista, escolher entre video unico ou a lista')}
+    ${swLocal('selectFormatBefore','Escolher formato antes de baixar','Mostra os formatos reais que o yt-dlp encontrou')}
+    ${swSrv('sponsorblock','SponsorBlock','Remove trechos patrocinados com ffmpeg')}
+    <div class="divider"></div>
+    <div class="subtitle">Somente no Android</div>
+    ${swLocal('notification','Notificacao de download','Progresso na barra de notificacoes do celular')}
+    ${swLocal('autoUpdateYtdlp','Atualizar yt-dlp automaticamente','Verifica nova versao a cada 24 horas')}
+    ${swLocal('wifiOnly','Baixar apenas no Wi-Fi','Bloqueia downloads em rede movel')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.general = wireCommon;
+
+SCREENS.format = () => `
+  ${bar('Formato e qualidade')}
+  <div class="page-scroll">
+    <div class="subtitle">Video</div>
+    ${chipSrv('videoRes','Resolucao (teto do app: 1080p 30fps)',[['1080','1080p'],['720','720p'],['480','480p'],['360','360p']])}
+    ${chipSrv('videoFmt','Container',[['mp4','mp4'],['mkv','mkv'],['webm','webm']])}
+    ${swSrv('preferCompat','Compatibilidade maxima','Prioriza H.264 + AAC. Sem isso o YouTube entrega AV1/Opus, que muito player Android nao abre')}
+    ${swSrv('maxFps30','Limitar a 30 fps','Teto fixo de 30 fps. Se o video so tiver 60 fps na resolucao escolhida, o ffmpeg converte')}
+    <div class="divider"></div>
+    <div class="subtitle">Duplicados</div>
+    ${swSrv('skipDuplicates','Nao baixar duplicados','Se ja existir arquivo com o mesmo nome e o mesmo tamanho exato, pula. Se o tamanho for diferente, salva como (2)')}
+    <div class="divider"></div>
+    <div class="subtitle">Audio</div>
+    ${chipSrv('audioFmt','Formato',[['mp3','mp3'],['m4a','m4a'],['opus','opus'],['flac','flac']])}
+    ${chipSrv('audioBitrate','Bitrate',[['128','128k'],['192','192k'],['256','256k'],['320','320k']])}
+    ${swSrv('embedThumb','Embutir capa','A miniatura vira a arte do arquivo')}
+    ${swSrv('embedMetadata','Embutir metadados','Titulo, artista e ano gravados no arquivo')}
+    ${swSrv('embedSubs','Embutir legendas','Baixa legendas pt/en quando existirem')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.format = wireCommon;
+
+SCREENS.directory = () => `
+  ${bar('Pasta de download')}
+  <div class="page-scroll">
+    <div style="padding:14px 24px 4px" class="hint">Todo download vai direto para uma destas duas pastas, conforme o modo escolhido na tela inicial.</div>
+    ${pathSrv('dirAudio','Audio (modo Audio)')}
+    ${pathSrv('dirVideo','Video (modo Video)')}
+    <div class="divider"></div>
+    ${swSrv('subfolderByPlaylist','Subpasta por playlist','Desligado: tudo cai direto em mp3 ou mp4, sem pasta com o nome da lista')}
+    <div style="padding:14px 24px">
+      <button class="btn tonal" id="openAudioDir">${ic('open')} Abrir pasta de audio</button>
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.directory = (el)=>{
+  wireCommon(el);
+  el.querySelector('#openAudioDir').onclick = ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio));
+};
+
+SCREENS.network = () => `
+  ${bar('Rede')}
+  <div class="page-scroll">
+    ${numSrv('speedLimit','Limite de velocidade','0 = sem limite (KB/s)',256)}
+    <div class="divider"></div>
+    <div class="subtitle">Autenticacao</div>
+    <div style="padding:8px 24px 0;line-height:1.5" class="hint">
+      Para videos privados, com restricao de idade ou de membros, entre na sua conta em Configuracoes &gt; Conta.
+      O login fica salvo no navegador interno do app.
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.network = wireCommon;
+
+SCREENS.appearance = () => `
+  ${bar('Aparencia')}
+  <div class="page-scroll">
+    ${pickLocal('darkTheme','Tema',{dark:'Escuro',light:'Claro'})}
+    ${swLocal('dynamicColor','Cores dinamicas','Material You a partir do papel de parede (Android)')}
+    <div style="padding:12px 24px">
+      <div class="hint" style="margin-bottom:8px">Paleta</div>
+      <div style="display:flex;gap:8px">
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary)"></div>
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary-container)"></div>
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--tertiary)"></div>
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--surface-container-high)"></div>
+      </div>
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.appearance = wireCommon;
+
+SCREENS.about = () => `
+  ${bar('Sobre')}
+  <div class="page-scroll">
+    <div style="padding:24px;text-align:center">
+      <div style="width:76px;height:76px;border-radius:22px;margin:0 auto 14px;background:linear-gradient(135deg,var(--primary),var(--tertiary));display:grid;place-items:center;color:#fff">${ic('download')}</div>
+      <div style="font-size:20px;font-weight:600">YouTubeDownloader</div>
+      <div class="hint" style="margin-top:4px">prototipo &middot; yt-dlp ${esc((state.srv&&state.srv.ytdlp)||'?')}</div>
+    </div>
+    ${actRow('info','Licenca','GPL-3.0 - Carlos Eduardo')}
+    ${actRow('link','Repositorio','github.com/caducosilva/YouTubeDownloader')}
+    ${actRow('heart','Creditos','yt-dlp, ffmpeg, Material 3')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.about = wireCommon;
+
+/* ============================================================================
+   LINHAS
+   ============================================================================ */
+function bar(title){ return `<div class="topbar"><button class="icon-btn" data-back>${ic('back')}</button><div class="title">${title}</div></div>`; }
+function prefRow(icon,title,desc,route){
+  return `<button class="pref" data-go="${route}"><span class="ic-wrap">${ic(icon)}</span>
+    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
+}
+function actRow(icon,title,desc){
+  return `<div class="pref" style="cursor:default"><span class="ic-wrap">${ic(icon)}</span>
+    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span></div>`;
+}
+function swSrv(key,title,desc){
+  const on = !!cfg()[key];
+  return `<button class="pref" data-swsrv="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span class="sw ${on?'on':''}"><i></i></span></button>`;
+}
+function swLocal(key,title,desc){
+  const on = !!state.localPrefs[key];
+  return `<button class="pref" data-swloc="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span class="sw ${on?'on':''}"><i></i></span></button>`;
+}
+function chipSrv(key,title,pairs){
+  const v = String(cfg()[key]);
+  return `<div style="padding:12px 24px"><div style="font-size:14.5px;font-weight:500;margin-bottom:8px">${title}</div>
+    <div class="chips">${pairs.map(([val,lab])=>`<button class="chip ${v===val?'sel':''}" data-chipsrv="${key}|${val}">${lab}</button>`).join('')}</div></div>`;
+}
+function numSrv(key,title,desc,step){
+  return `<div class="pref" style="cursor:default"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span style="display:flex;align-items:center;gap:6px">
+      <button class="icon-btn small" data-numsrv="${key}|${-step}">&minus;</button>
+      <span style="min-width:44px;text-align:center;font-weight:700;font-size:14px">${cfg()[key]||0}</span>
+      <button class="icon-btn small" data-numsrv="${key}|${step}">+</button>
+    </span></div>`;
+}
+function pickSrv(key,title,options){
+  return `<button class="pref" data-picksrv="${key}" data-opts='${JSON.stringify(options)}' data-title="${title}">
+    <span class="txt"><span class="t">${title}</span><span class="d">${options[cfg()[key]]||cfg()[key]||'-'}</span></span>
+    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
+}
+function pickLocal(key,title,options){
+  return `<button class="pref" data-pickloc="${key}" data-opts='${JSON.stringify(options)}' data-title="${title}">
+    <span class="txt"><span class="t">${title}</span><span class="d">${options[state.localPrefs[key]]||''}</span></span>
+    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
+}
+function pathSrv(key,title){
+  return `<button class="pref" data-pathsrv="${key}"><span class="ic-wrap">${ic('folder')}</span>
+    <span class="txt"><span class="t">${title}</span><span class="d" style="font-family:Consolas,monospace;font-size:11.5px;word-break:break-all">${esc(cfg()[key]||'')}</span></span></button>`;
+}
+
+function wireCommon(el){
+  el.querySelectorAll('[data-back]').forEach(b=> b.onclick = back);
+  el.querySelectorAll('[data-go]').forEach(b=> b.onclick = async()=>{
+    if(b.dataset.go==='account'){ await loadAuth(); await loadSpotify(); }
+    go(b.dataset.go);
+  });
+  el.querySelectorAll('[data-swsrv]').forEach(b=> b.onclick = async()=>{
+    const k=b.dataset.swsrv; await setCfg({[k]: !cfg()[k]});
+    b.querySelector('.sw').classList.toggle('on', !!cfg()[k]);
+  });
+  el.querySelectorAll('[data-swloc]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.swloc; state.localPrefs[k]=!state.localPrefs[k]; saveLocal();
+    b.querySelector('.sw').classList.toggle('on', state.localPrefs[k]);
+  });
+  el.querySelectorAll('[data-chipsrv]').forEach(b=> b.onclick = async()=>{
+    const [k,v]=b.dataset.chipsrv.split('|'); await setCfg({[k]:v}); paint('anim-in');
+  });
+  el.querySelectorAll('[data-numsrv]').forEach(b=> b.onclick = async()=>{
+    const [k,d]=b.dataset.numsrv.split('|');
+    await setCfg({[k]: Math.max(0,(cfg()[k]||0)+(+d))}); paint('anim-in');
+  });
+  el.querySelectorAll('[data-picksrv]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.picksrv, opts=JSON.parse(b.dataset.opts);
+    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
+      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${String(cfg()[k])===kk?'on':''}"></span>${vv}</div>`).join('')}
+      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = async()=>{ await setCfg({[k]:r.dataset.v}); closeScrim(); paint('anim-in'); });
+  });
+  el.querySelectorAll('[data-pickloc]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.pickloc, opts=JSON.parse(b.dataset.opts);
+    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
+      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${state.localPrefs[k]===kk?'on':''}"></span>${vv}</div>`).join('')}
+      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = ()=>{
+      state.localPrefs[k]=r.dataset.v; saveLocal(); closeScrim();
+      if(k==='darkTheme') setTheme(r.dataset.v);
+      paint('anim-in');
+    });
+  });
+  el.querySelectorAll('[data-pathsrv]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.pathsrv;
+    const d = scrim(`<div class="dialog"><h3>Pasta de destino</h3>
+      <div class="tf" style="margin-top:4px"><input id="pv" value="${esc(cfg()[k])}"><label>Caminho</label></div>
+      <div class="actions"><button class="btn text" data-close>Cancelar</button><button class="btn" data-ok>Salvar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelector('[data-ok]').onclick = async()=>{
+      const v=d.querySelector('#pv').value.trim(); closeScrim();
+      if(v){ await setCfg({[k]:v}); paint('anim-in'); toast('Pasta atualizada'); }
+    };
+    setTimeout(()=>d.querySelector('#pv').focus(),50);
+  });
+}
+
+/* ============================================================================
+   DIALOGOS / SNACKBAR
+   ============================================================================ */
+function closeScrim(){ const s=document.querySelector('.scrim'); if(s) s.remove(); syncBackState(); }
+function scrim(html){
+  closeScrim();
+  const d=document.createElement('div'); d.className='scrim'; d.innerHTML=html;
+  d.onclick=e=>{ if(e.target===d) closeScrim(); };
+  document.getElementById('screen').appendChild(d);
+  syncBackState();
+  return d;
+}
+let snackTimer;
+function toast(msg, actionLabel, action){
+  const old=document.querySelector('.snackbar'); if(old) old.remove();
+  clearTimeout(snackTimer);
+  const s=document.createElement('div'); s.className='snackbar';
+  s.innerHTML=`<span style="flex:1">${esc(msg)}</span>${actionLabel?`<span class="act">${actionLabel}</span>`:''}`;
+  if(actionLabel) s.querySelector('.act').onclick=(e)=>{ e.stopPropagation(); s.remove(); action&&action(); };
+  s.onclick=()=>s.remove();
+  document.getElementById('screen').appendChild(s);
+  snackTimer=setTimeout(()=>s.remove(), 2800);
+}
+
+/* ============================================================================
+   POLLING DO ESTADO REAL
+   ============================================================================ */
+let lastSig = '';
+async function refresh(){
+  try{
+    const s = await api('/api/state');
+    state.srv = s; state.online = true;
+  }catch(e){ state.online = false; }
+  const s = state.srv;
+  const sig = state.online ? JSON.stringify({
+    q:(s.queue||[]).map(i=>i.id),
+    c:s.current&&[s.current.id,Math.round(s.current.progress||0),s.current.status,s.current.text],
+    h:(s.history||[]).map(i=>i.id+i.status),
+  }) : 'offline';
+  const changed = sig !== lastSig; lastSig = sig;
+  const badge = document.getElementById('srvStatus');
+  if(badge){
+    const st = state.srv;
+    badge.className = 'srv ' + (state.online?'ok':'off');
+    badge.innerHTML = state.online
+      ? `<b>backend ligado</b> &middot; yt-dlp ${st.ytdlp}<br>fila ${st.queue.length} &middot; ${st.current?'baixando: '+Math.round(st.current.progress||0)+'%':'parado'}`
+      : '<b>backend desligado</b><br>rode: python server.py';
+  }
+  if(current()==='home') syncHome();
+  else if(changed && (current()==='queue'||current()==='tasks') && !document.querySelector('.scrim')) paint('anim-in');
+  return changed;
+}
+setInterval(refresh, 800);
+
+/* ============================================================================
+   PAINEL LATERAL
+   ============================================================================ */
+const ROUTES=[['home','Inicio'],['queue','Fila'],['tasks','Downloads'],['settings','Config'],['account','Conta'],['general','Geral'],['format','Formato'],['directory','Pasta'],['network','Rede'],['appearance','Aparencia'],['about','Sobre']];
+const navRow=document.getElementById('navRow');
+navRow.innerHTML=ROUTES.map(([r,l])=>`<button class="pbtn" data-route="${r}">${l}</button>`).join('');
+navRow.querySelectorAll('.pbtn').forEach(b=> b.onclick=()=>{
+  state.stack = b.dataset.route==='home' ? ['home'] : ['home', b.dataset.route];
+  paint('anim-in');
+});
+document.querySelectorAll('[data-theme-btn]').forEach(b=> b.onclick=()=>setTheme(b.dataset.themeBtn));
+function setTheme(t){
+  state.localPrefs.theme=t; state.localPrefs.darkTheme=t; saveLocal();
+  document.documentElement.dataset.theme=t;
+  document.querySelectorAll('[data-theme-btn]').forEach(x=>x.classList.toggle('on', x.dataset.themeBtn===t));
+}
+function bindPanel(id, fn){ const b=document.getElementById(id); if(b) b.onclick=fn; }
+bindPanel('actOpenMp3', ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio)));
+bindPanel('actOpenMp4', ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirVideo)));
+bindPanel('actCancel', async()=>{ await post('/api/cancel'); toast('Cancelando download'); });
+bindPanel('actClearQueue', async()=>{ await post('/api/queue/clear'); await refresh(); toast('Fila limpa'); });
+
+const notes=document.getElementById('notes');
+if(notes){ notes.value=localStorage.getItem(LS+':notes')||''; notes.oninput=()=>localStorage.setItem(LS+':notes',notes.value); }
+
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape'){ if(document.querySelector('.scrim')) closeScrim(); else back(); }
+});
+function clockTick(){
+  const d=new Date();
+  document.getElementById('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+clockTick(); setInterval(clockTick,20000);
+function fitStage(){
+  const st=document.getElementById('stage');
+  const k=Math.min(1,(window.innerHeight-40)/930,(window.innerWidth-40)/800);
+  st.style.transform='scale('+k.toFixed(3)+')';
+}
+window.addEventListener('resize',fitStage); fitStage();
+
+setTheme(state.localPrefs.theme||'dark');
+refresh().then(()=>{
+  paint();
+  setTimeout(()=>checkAutoPaste(false), 300);
+});
+
+window.addEventListener('focus', () => { setTimeout(() => checkAutoPaste(false), 200); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) setTimeout(() => checkAutoPaste(false), 200);
+});
+window.addEventListener('load', () => { setTimeout(() => checkAutoPaste(false), 400); });
+
+</script>
+
+<style id="android-fit">
+  /* no WebView o html/body ficam com altura 0: prendemos tudo com position fixed */
+  html,body{height:100%;min-height:100%}
+  body{padding:0;background:var(--background);overflow:hidden;display:block}
+  .stage{position:fixed;inset:0;display:block;gap:0;transform:none !important}
+  .panel{display:none !important}
+  .device-wrap{position:absolute;inset:0;display:block;gap:0}
+  .device-label{display:none}
+  .device{position:absolute;inset:0;width:auto;height:auto;border-radius:0;padding:0;box-shadow:none;background:var(--background)}
+  .screen{position:absolute;inset:0;height:auto;border-radius:0}
+  .punch{display:none}
+  .statusbar{display:none}
+  .navbar-gesture{display:none}
+  /* no Android nao existe "abrir pasta": o arquivo abre no player do sistema */
+  #btnOpenFile, #openAudioDir{display:none !important}
+</style>
+<script>
+  // no celular a moldura nao existe: a tela ja e a tela
+  window.addEventListener('load', function(){
+    if (typeof fitStage === 'function') { window.fitStage = function(){}; }
+    var st = document.getElementById('stage'); if (st) st.style.transform = 'none';
+  });
+</script>
+</body>
+</html>

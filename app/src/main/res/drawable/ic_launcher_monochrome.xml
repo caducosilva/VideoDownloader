@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer: same glyph as the foreground, tinted by the system. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,32 A6,6 0 0 1 60,32 V54 H48 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,48 H70 L54,70 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M39,76 H69 A3,3 0 0 1 69,82 H39 A3,3 0 0 1 39,76 Z" />
+</vector>
