@@ -829,7 +829,7 @@ object DownloadUtil {
                 if (extractAudio || (videoInfo.vcodec == "none")) {
                     addOptionsForAudioDownloads(
                         id = videoInfo.id,
-                        preferences = downloadPreferences,
+                        preferences = effectivePreferences.copy(convertAudio = true),
                         playlistUrl = playlistUrl,
                     )
                 } else {
