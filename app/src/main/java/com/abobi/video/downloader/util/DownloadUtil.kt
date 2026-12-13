@@ -558,7 +558,7 @@ object DownloadUtil {
                     addOption("--audio-multistreams")
                 }
             } else {
-                addOption("-f", "bv*+ba/b")
+                addOption("-f", PreferredAudioFormat.video)
                 if (!skipFormatSorter) {
                     applyFormatSorter(this, toFormatSorter())
                 }
@@ -670,21 +670,23 @@ object DownloadUtil {
                 if (mergeAudioStream) {
                     addOption("--audio-multistreams")
                 }
-            } else if (convertAudio) {
-                when (audioConvertFormat) {
-                    CONVERT_MP3 -> {
-                        addOption("--audio-format", "mp3")
-                        // 0 = best quality for the converter (yt-dlp / ffmpeg).
-                        addOption("--audio-quality", "0")
-                    }
-
-                    CONVERT_M4A -> {
-                        addOption("--audio-format", "m4a")
-                        addOption("--audio-quality", "0")
-                    }
-                }
             } else {
-                applyFormatSorter(preferences, toAudioFormatSorter())
+                addOption("-f", PreferredAudioFormat.audio)
+                if (convertAudio) {
+                    when (audioConvertFormat) {
+                        CONVERT_MP3 -> {
+                            addOption("--audio-format", "mp3")
+                            addOption("--audio-quality", "0")
+                        }
+
+                        CONVERT_M4A -> {
+                            addOption("--audio-format", "m4a")
+                            addOption("--audio-quality", "0")
+                        }
+                    }
+                } else {
+                    applyFormatSorter(preferences, toAudioFormatSorter())
+                }
             }
 
             if (embedMetadata) {

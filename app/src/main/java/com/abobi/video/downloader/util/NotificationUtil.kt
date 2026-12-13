@@ -264,6 +264,8 @@ object NotificationUtil {
     }
 
     fun updateServiceNotificationForPlaylist(index: Int, itemCount: Int) {
+        // The first item can start before Android creates the foreground notification.
+        if (!::serviceNotification.isInitialized) return
         serviceNotification = NotificationCompat.Builder(context, serviceNotification)
             .setContentTitle(context.getString(R.string.service_title) + " ($index/$itemCount)")
             .build()

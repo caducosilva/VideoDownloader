@@ -26,9 +26,6 @@ object DownloadFallback {
     private const val DESKTOP_CHROME_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-    /** yt-dlp `-f` fallback when format sorter fails. */
-    const val YOUTUBE_FORMAT_FALLBACK = "bestvideo*+bestaudio/best"
-
     enum class Platform {
         TIKTOK, INSTAGRAM, YOUTUBE, FACEBOOK, TWITTER,
         SPOTIFY, DEEZER, SOUNDCLOUD,
@@ -44,7 +41,6 @@ object DownloadFallback {
         val urlTransform: (String) -> String = { it },
         /** When true, base request must not apply `-S` format sorter (YouTube fallbacks). */
         val skipFormatSorter: Boolean = false,
-        val forceFormat: String? = null,
         val apply: YoutubeDLRequest.(DownloadUtil.DownloadPreferences) -> Unit = {},
     )
 
@@ -252,17 +248,10 @@ object DownloadFallback {
     }
 
     private fun youtubeStrategies(phase: Phase): List<Strategy> = buildList {
-        add(
-            Strategy(
-                name = "default-max-quality",
-                forceFormat = if (phase == Phase.DOWNLOAD) YOUTUBE_FORMAT_FALLBACK else null,
-            )
-        )
+        add(Strategy("default-max-quality"))
         add(
             Strategy(
                 name = "android-vr-client",
-                skipFormatSorter = false,
-                forceFormat = if (phase == Phase.DOWNLOAD) YOUTUBE_FORMAT_FALLBACK else null,
             ) {
                 addOption("--extractor-args", "youtube:player_client=android_vr,default")
             }
@@ -270,8 +259,6 @@ object DownloadFallback {
         add(
             Strategy(
                 name = "tv-mweb-client",
-                skipFormatSorter = false,
-                forceFormat = if (phase == Phase.DOWNLOAD) YOUTUBE_FORMAT_FALLBACK else null,
             ) {
                 addOption("--extractor-args", "youtube:player_client=tv,mweb")
             }
@@ -281,7 +268,6 @@ object DownloadFallback {
                 Strategy(
                     name = "format-fallback",
                     skipFormatSorter = true,
-                    forceFormat = YOUTUBE_FORMAT_FALLBACK,
                 )
             )
         }
@@ -289,7 +275,6 @@ object DownloadFallback {
             Strategy(
                 name = "android-client",
                 skipFormatSorter = phase == Phase.DOWNLOAD,
-                forceFormat = if (phase == Phase.DOWNLOAD) YOUTUBE_FORMAT_FALLBACK else null,
             ) {
                 addOption("--extractor-args", "youtube:player_client=android")
             }
@@ -298,7 +283,6 @@ object DownloadFallback {
             Strategy(
                 name = "web-client",
                 skipFormatSorter = phase == Phase.DOWNLOAD,
-                forceFormat = if (phase == Phase.DOWNLOAD) YOUTUBE_FORMAT_FALLBACK else null,
             ) {
                 addOption("--extractor-args", "youtube:player_client=web")
             }
@@ -335,7 +319,6 @@ object DownloadFallback {
             val effectiveUrl = strategy.urlTransform(url)
             val request = buildRequest(effectiveUrl, strategy).apply {
                 strategy.apply(this, preferences)
-                strategy.forceFormat?.let { addOption("-f", it) }
             }
             Log.d(TAG, "[$platform/$phase] strategy ${index + 1}/${strategies.size}: ${strategy.name} url=$effectiveUrl")
             request.buildCommand().forEach { Log.d(TAG, it) }
