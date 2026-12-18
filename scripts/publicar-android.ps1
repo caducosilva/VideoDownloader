@@ -3,7 +3,7 @@
 param([switch]$Publicar, [switch]$Instalar)
 $ErrorActionPreference = 'Stop'
 $repo = 'caducosilva/VideoDownloader'
-$version = '1.19.0'
+$version = '1.19.1'
 $expected = 'e6d02120bd2265a75dcd519137825565718e244da53790e0beadaf020fe1a4c9'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
@@ -29,7 +29,7 @@ try {
         throw 'Assinatura diferente do APK 1.18.2. Confira o debug.keystore original. Nada foi publicado.'
     }
     $info = & $aapt dump badging $apk
-    if ($LASTEXITCODE -ne 0 -or !($info -match "^package: name='com\.abobi\.video\.downloader' versionCode='20190002' versionName='1\.19\.0'")) {
+    if ($LASTEXITCODE -ne 0 -or !($info -match "^package: name='com\.abobi\.video\.downloader' versionCode='20190102' versionName='1\.19\.1'")) {
         throw 'Pacote ou versao inesperados.'
     }
     $output = Join-Path $apks[0].DirectoryName "..\VideoDownloader-$version-arm64-v8a-release.apk"
@@ -42,7 +42,7 @@ try {
     if ($Publicar) {
         $main = gh api "repos/$repo/commits/main" --jq '.sha'
         if ($LASTEXITCODE -ne 0 -or $main -ne $commit) { throw 'O clone precisa estar no commit atual de main.' }
-        gh release create "v$version" $output --repo $repo --target $commit --title $version --latest --notes-file scripts/versao-1.19.0.md
+        gh release create "v$version" $output --repo $repo --target $commit --title $version --latest --notes-file scripts/versao-1.19.1.md
         if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel publicar no GitHub.' }
     }
 } finally {

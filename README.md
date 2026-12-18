@@ -46,7 +46,7 @@ Use o app para conteúdos que você tem permissão para baixar. A fila funciona 
 Links de faixa, álbum e playlist usam MP3. O Spotify fornece metadados para procurar uma gravação equivalente no YouTube. A correspondência pode falhar ou trazer outra versão.
 
 1. No [Spotify for Developers](https://developer.spotify.com/dashboard), cadastre um aplicativo Web API com a URI de retorno exata `http://127.0.0.1:43821/callback`.
-2. Em **Configurações → Contas**, informe o **Client ID** público e toque em **Entrar no Spotify**. Guarde o segredo do aplicativo fora do celular.
+2. Em **Configurações → Contas**, toque em **Entrar no Spotify**, informe o **Client ID** público e toque em **Continuar no navegador**. Guarde o segredo do aplicativo fora do celular.
 3. Autorize a leitura no navegador e volte ao app. Toque em **Baixar músicas curtidas** ou cole o link de uma playlist na tela inicial.
 
 A sessão fica em memória. Faça login novamente quando expirar. A consulta percorre as páginas liberadas pela API, que pode restringir playlists de terceiros, mesmo quando elas aparecem no aplicativo Spotify. Faixas locais, podcasts e itens indisponíveis ficam de fora. Sem login, a página pública pode trazer apenas parte da lista.
@@ -84,7 +84,7 @@ cd VideoDownloader
 
 O APK arm64-v8a sai em `app/build/outputs/apk/release/`.
 
-Para publicar a versão 1.19.0 no Windows, use um clone limpo de main no PC com a chave original, JDK 21, Android SDK e GitHub CLI autenticado. O comando abaixo testa, compila, verifica o certificado da versão 1.18.2, instala via USB e publica a release. Omita `-Instalar` para dispensar a conexão USB ou `-Publicar` para testar sem publicar. Nunca envie a chave privada ao repositório.
+Para publicar a versão 1.19.1 no Windows, use um clone limpo de main no PC com a chave original, JDK 21, Android SDK e GitHub CLI autenticado. O comando abaixo testa, compila, verifica o certificado da versão 1.18.2, instala via USB e publica a release. Omita `-Instalar` para dispensar a conexão USB ou `-Publicar` para testar sem publicar. Nunca envie a chave privada ao repositório.
 
 ```powershell
 .\scripts\publicar-android.ps1 -Instalar -Publicar
