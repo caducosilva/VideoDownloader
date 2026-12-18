@@ -1,6 +1,8 @@
 package com.abobi.video.downloader.webui
 
 import android.content.Context
+import com.abobi.video.downloader.util.UrlLinkDetector
+import com.abobi.video.downloader.util.YoutubeUrlHelper
 import android.webkit.CookieManager
 import android.util.Log
 import com.abobi.video.downloader.App
@@ -28,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Mesma logica do server.py do prototipo, agora em Kotlin e usando o yt-dlp embarcado.
- * Fila sequencial, duplicados por nome e tamanho exato, teto de 1080p 30fps e Spotify.
+ * Fila sequencial com histórico de MP3 em SQLite.
  */
 class DownloadEngine(private val context: Context) {
 
@@ -41,6 +43,11 @@ class DownloadEngine(private val context: Context) {
     private val mutex = Mutex()
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    internal val spotify = SpotifyAccount(context)
+    private val tracks = ConcurrentHashMap<String, SpotifyResolver.Track>()
+    private val library = Mp3Library(context)
+    private val appVersion by lazy { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    private val instagram = ConcurrentHashMap<String, InstagramProfile.Media>()
     private val fila = mutableListOf<Item>()
     private val historico = mutableListOf<Item>()
     private val logs = ConcurrentHashMap<String, MutableList<String>>()
@@ -123,6 +130,8 @@ class DownloadEngine(private val context: Context) {
         synchronized(historico) { historico.forEach { histArray.put(it.json()) } }
         return JSONObject()
             .put("settings", settingsJson())
+            .put("appVersion", appVersion)
+            .put("update", com.abobi.video.downloader.util.UpdateUtil.availableVersion)
             .put("queue", filaArray)
             .put("current", atual?.json() ?: JSONObject.NULL)
             .put("history", histArray)
@@ -147,23 +156,37 @@ class DownloadEngine(private val context: Context) {
 
         if (SpotifyResolver.isSpotifyUrl(url)) return infoSpotify(url)
 
+        UrlLinkDetector.instagramUsername(url)?.let { user ->
+            check(bool("useCookies")) { "Ative o login nos downloads em Contas." }
+            val profile = InstagramProfile.read(user)
+            instagram.clear()
+            val entries = JSONArray()
+            profile.media.forEach { media ->
+                val key = "ig-media:" + UUID.randomUUID()
+                instagram[key] = media
+                entries.put(JSONObject().put("url", key).put("title", media.name + "." + media.ext))
+            }
+            return collection("@$user", entries, "instagram")
+                .put("warning", profile.warnings.joinToString())
+        }
         val temLista = url.contains("list=")
         return runCatching {
-            val videoInfo = DownloadUtil.fetchVideoInfoFromUrl(url = url).getOrThrow()
-            val out = JSONObject()
-                .put("kind", "video")
-                .put("video", videoJson(videoInfo))
-                .put("formats", formatosJson(videoInfo))
+            val pure = url.contains("/playlist") && temLista
+            val out = if (pure) JSONObject() else {
+                val videoInfo = DownloadUtil.fetchVideoInfoFromUrl(url = url).getOrThrow()
+                JSONObject().put("kind", "video").put("video", videoJson(videoInfo))
+                    .put("formats", formatosJson(videoInfo))
+            }
             if (temLista || url.contains("/playlist")) {
                 runCatching {
                     val playlist = DownloadUtil.getPlaylistOrVideoInfo(url).getOrThrow()
                     if (playlist is PlaylistResult && !playlist.entries.isNullOrEmpty()) {
                         val entradas = JSONArray()
-                        playlist.entries!!.filterNotNull().forEach { e ->
+                        playlist.entries.filterNotNull().forEach { e ->
                             entradas.put(
                                 JSONObject()
                                     .put("id", e.id ?: "")
-                                    .put("url", e.url ?: "https://www.youtube.com/watch?v=${e.id}")
+                                    .put("url", YoutubeUrlHelper.resolveEntryDownloadUrl(e))
                                     .put("title", e.title ?: "(sem titulo)")
                                     .put("uploader", e.uploader ?: e.channel ?: "")
                                     .put("duration", tempo((e.duration ?: 0.0).toInt()))
@@ -171,6 +194,7 @@ class DownloadEngine(private val context: Context) {
                                     .put("size", "")
                             )
                         }
+                        if (pure) return collection(playlist.title ?: "Playlist", entradas, "youtube")
                         out.put("kind", "both").put(
                             "playlist",
                             JSONObject()
@@ -181,53 +205,45 @@ class DownloadEngine(private val context: Context) {
                     }
                 }.onFailure { out.put("playlistError", it.message ?: "playlist indisponivel") }
             }
+            if (pure) error(out.optString("playlistError", "Lista vazia ou privada. Confira o login do YouTube."))
             out
         }.getOrElse { JSONObject().put("error", it.message ?: "nao consegui ler o link") }
     }
 
-    private fun infoSpotify(url: String): JSONObject = runCatching {
-        val faixas = SpotifyResolver.fetchTracks(url)
-        if (faixas.isEmpty()) return JSONObject().put("error", "esse link do Spotify nao trouxe faixas")
-        if (faixas.size == 1) {
-            val t = faixas.first()
-            JSONObject()
-                .put("kind", "video").put("source", "spotify")
-                .put(
-                    "video", JSONObject()
-                        .put("id", t.spotifyId).put("url", url)
-                        .put("title", t.displayName).put("uploader", t.artist)
-                        .put("duration", tempo(t.durationSeconds))
-                        .put("thumbnail", JSONObject.NULL).put("size", "")
-                )
-                .put("formats", JSONObject().put("video", JSONArray()).put("audio", JSONArray()))
-        } else {
-            val entradas = JSONArray()
-            faixas.forEach { t ->
-                entradas.put(
-                    JSONObject()
-                        .put("id", t.spotifyId)
-                        .put("url", "https://open.spotify.com/track/${t.spotifyId}")
-                        .put("title", t.displayName).put("uploader", t.artist)
-                        .put("duration", tempo(t.durationSeconds))
-                        .put("thumbnail", JSONObject.NULL).put("size", "")
-                        .put("album", t.album)
-                )
-            }
-            JSONObject()
-                .put("kind", "both").put("source", "spotify")
-                .put(
-                    "video", JSONObject().put("title", faixas.first().album)
-                        .put("uploader", "Spotify").put("duration", "")
-                        .put("thumbnail", JSONObject.NULL).put("url", url).put("size", "")
-                )
-                .put("formats", JSONObject().put("video", JSONArray()).put("audio", JSONArray()))
-                .put(
-                    "playlist", JSONObject()
-                        .put("title", faixas.first().album)
-                        .put("count", entradas.length()).put("entries", entradas)
-                )
+    private fun collection(title: String, entries: JSONArray, source: String): JSONObject =
+        JSONObject().put("source", source).put("kind", "collection")
+            .put("playlist", JSONObject().put("title", title).put("entries", entries).put("count", entries.length()))
+
+    private fun infoSpotify(url: String): JSONObject {
+        val (kind, id) = SpotifyResolver.parse(url) ?: error("Link do Spotify inválido")
+        val list = when {
+            kind == "track" -> SpotifyResolver.fetchTracks(url)
+            spotify.connected -> spotify.tracks(kind, id)
+            kind == "collection" -> error("Conecte sua conta Spotify em Contas para ler as curtidas.")
+            else -> SpotifyResolver.fetchTracks(url)
         }
-    }.getOrElse { JSONObject().put("error", "Spotify: ${it.message}") }
+        check(list.isNotEmpty()) { "Nenhuma faixa disponível. Confira seu login no Spotify." }
+        val entries = JSONArray()
+        list.forEach { t ->
+            if (t.spotifyId.isBlank()) return@forEach
+            val link = "https://open.spotify.com/track/${t.spotifyId}"
+            tracks[link] = t
+            entries.put(JSONObject().put("url", link).put("title", t.displayName)
+                .put("uploader", t.artist).put("duration", tempo(t.durationSeconds)))
+        }
+        check(entries.length() > 0) { "O Spotify não informou os IDs das faixas." }
+        if (kind == "track") return JSONObject().put("source", "spotify").put("kind", "video")
+            .put("video", entries.getJSONObject(0))
+            .put("formats", JSONObject().put("video", JSONArray()).put("audio", JSONArray()))
+        val title = when (kind) {
+            "collection" -> "Músicas curtidas"
+            "album" -> list.first().album.ifBlank { "Álbum Spotify" }
+            else -> "Playlist Spotify"
+        }
+        return collection(title, entries, "spotify").apply {
+            if (!spotify.connected) put("warning", "Prévia pública. Conecte o Spotify em Contas para consultar a lista completa.")
+        }
+    }
 
     private fun videoJson(v: VideoInfo): JSONObject = JSONObject()
         .put("id", v.id).put("url", v.webpageUrl ?: v.originalUrl ?: "")
@@ -260,6 +276,8 @@ class DownloadEngine(private val context: Context) {
     }
 
     // ------------------------------------------------------------------ fila
+    private val queuedMedia = ConcurrentHashMap<String, InstagramProfile.Media>()
+
     fun enqueue(entradas: JSONArray, modo: String?, tituloPlaylist: String?, formatId: String?): Int {
         var quantos = 0
         synchronized(fila) {
@@ -267,19 +285,25 @@ class DownloadEngine(private val context: Context) {
                 val e = entradas.optJSONObject(i) ?: continue
                 val url = e.optString("url")
                 if (url.isBlank()) continue
-                fila.add(
-                    Item(
+                val media = instagram[url]
+                if (url.startsWith("ig-media:") && media == null) error("Reabra o perfil")
+                val item = Item(
                         url = url,
                         title = e.optString("title").ifBlank { url },
                         uploader = e.optString("uploader"),
                         duration = e.optString("duration"),
                         thumbnail = e.optString("thumbnail").ifBlank { null },
-                        mode = modo ?: get("mode"),
+                        mode = when {
+                            media != null -> "video"
+                            SpotifyResolver.isSpotifyUrl(url) -> "audio"
+                            else -> modo ?: get("mode")
+                        },
                         formatId = formatId,
                         playlistTitle = tituloPlaylist,
                         album = e.optString("album").ifBlank { null },
                     )
-                )
+                if (media != null) queuedMedia[item.id] = media
+                fila.add(item)
                 quantos++
             }
         }
@@ -287,7 +311,10 @@ class DownloadEngine(private val context: Context) {
         return quantos
     }
 
-    fun removeFromQueue(id: String) = synchronized(fila) { fila.removeAll { it.id == id } }
+    fun removeFromQueue(id: String) = synchronized(fila) {
+        queuedMedia.remove(id)
+        fila.removeAll { it.id == id }
+    }
 
     fun moveUp(id: String) = synchronized(fila) {
         val i = fila.indexOfFirst { it.id == id }
@@ -297,7 +324,7 @@ class DownloadEngine(private val context: Context) {
         }
     }
 
-    fun clearQueue() = synchronized(fila) { fila.clear() }
+    fun clearQueue() = synchronized(fila) { fila.forEach { queuedMedia.remove(it.id) }; fila.clear() }
 
     fun clearHistory() = synchronized(historico) { historico.clear() }
 
@@ -318,6 +345,7 @@ class DownloadEngine(private val context: Context) {
             } finally {
                 atual = null
                 rodando.set(false)
+                if (synchronized(fila) { fila.isNotEmpty() }) startQueue()
             }
         }
     }
@@ -330,23 +358,51 @@ class DownloadEngine(private val context: Context) {
         log(item.id, "[inicio] ${item.url}")
 
         runCatching {
+            val media = queuedMedia.remove(item.id)
+            if (media != null) {
+                item.status = "downloading"
+                val dir = if (media.ext == "mp4") File(App.videoDownloadDir)
+                    else File(File(App.videoDownloadDir).parentFile, "fotos")
+                val saved = InstagramProfile.save(media, context.cacheDir, dir) { cancelado.get() }
+                android.media.MediaScannerConnection.scanFile(context, arrayOf(saved.path), null, null)
+                item.file = saved.path
+                item.progress = 100.0
+                item.status = "done"
+                item.text = "Concluído"
+                return@runCatching
+            }
+            val key = if (item.mode == "audio") {
+                YoutubeUrlHelper.extractVideoId(item.url)?.let { "youtube:$it" } ?: item.url
+            } else null
+            val existing = key?.let(library::existing)
+            if (item.playlistTitle != null && existing != null && bool("skipDuplicates")) {
+                item.file = existing.path
+                item.progress = 100.0
+                item.status = "skipped"
+                item.text = "Já baixada • pulada"
+                log(item.id, item.text)
+                return@runCatching
+            }
             var trilhaSpotify: SpotifyResolver.Track? = null
             if (SpotifyResolver.isSpotifyUrl(item.url)) {
                 item.text = "Procurando no YouTube..."
-                val faixa = SpotifyResolver.fetchTracks(item.url).firstOrNull()
+                val faixa = tracks[item.url] ?: SpotifyResolver.fetchTracks(item.url).singleOrNull()
                     ?: throw IllegalStateException("link do Spotify sem faixa")
                 val alvo = SpotifyResolver.findOnYouTube(faixa)
                     ?: throw IllegalStateException("nao achei essa faixa no YouTube")
                 item.album?.let { trilhaSpotify = faixa.copy(album = it) }
                 trilhaSpotify = trilhaSpotify ?: faixa
-                SpotifyResolver.rememberTrack(alvo, trilhaSpotify!!)
                 item.url = alvo
                 item.mode = "audio"
                 item.title = faixa.displayName
                 log(item.id, "[spotify] ${faixa.displayName} -> $alvo")
             }
 
-            val preferencias = preferencias(item)
+            val preferencias = preferencias(item).copy(
+                queueItem = true, singleItem = item.playlistTitle == null,
+                previousMp3 = existing?.path, spotify = trilhaSpotify,
+                embedMetadata = trilhaSpotify != null || bool("embedMetadata")
+            )
             val info = DownloadUtil.fetchVideoInfoFromUrl(
                 url = item.url, preferences = preferencias
             ).getOrThrow()
@@ -368,6 +424,9 @@ class DownloadEngine(private val context: Context) {
             }.getOrThrow()
 
             item.file = paths.firstOrNull()
+            if (key != null) paths.firstOrNull { it.endsWith(".mp3", true) }?.let {
+                library.record(key, File(it))
+            }
             item.status = "done"
             item.progress = 100.0
             item.text = "Concluido"
@@ -381,7 +440,7 @@ class DownloadEngine(private val context: Context) {
 
         synchronized(historico) {
             historico.add(0, item)
-            while (historico.size > 30) historico.removeAt(historico.size - 1)
+            while (historico.size > 30) logs.remove(historico.removeAt(historico.size - 1).id)
         }
         mutex.withLock { atual = null }
     }
@@ -410,7 +469,7 @@ class DownloadEngine(private val context: Context) {
     fun loginStatus(): JSONObject {
         val sites = CookieHelper.sessionSites()
         return JSONObject()
-            .put("logged", "Google/YouTube" in sites)
+            .put("logged", sites.isNotEmpty())
             .put("sites", JSONArray(sites))
             .put("hasFile", CookieHelper.cookiesFileAvailable())
             .put("reason", if (sites.isEmpty()) "nenhuma conta conectada" else "")

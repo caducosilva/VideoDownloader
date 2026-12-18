@@ -109,6 +109,17 @@ class WebUiActivity : ComponentActivity() {
 
     inner class AndroidBridge {
         @JavascriptInterface
+        fun sessionKey(): String = server.session
+
+        @JavascriptInterface
+        fun openReleases() {
+            runOnUiThread {
+                val url = Uri.parse("https://github.com/caducosilva/VideoDownloader/releases/latest")
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+            }
+        }
+
+        @JavascriptInterface
         fun getClipboardText(): String {
             return ClipboardUtil.readText(this@WebUiActivity)
         }
@@ -132,7 +143,7 @@ class WebUiActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WebView.setWebContentsDebuggingEnabled(true)
+        WebView.setWebContentsDebuggingEnabled(false)
         server = LocalApiServer(applicationContext)
         val porta = server.start()
         val bridge = AndroidBridge()
@@ -237,7 +248,7 @@ class WebUiActivity : ComponentActivity() {
                   state.url = ${jsonString(link)};
                   if (typeof lastPastedUrl !== 'undefined') { lastPastedUrl = ${jsonString(link)}; }
                   var campo = document.getElementById('urlInput');
-                  if (campo) { campo.value = state.url; }
+                  if (campo) { campo.value = state.url; campo.dispatchEvent(new Event('input')); }
                   var btnClear = document.getElementById('btnClear');
                   if (btnClear) { btnClear.style.display = 'grid'; }
                   if (typeof startFromInput === 'function') startFromInput();
@@ -302,7 +313,7 @@ private fun WebUi(
                     view: WebView?, request: android.webkit.WebResourceRequest?
                 ): Boolean {
                     val destino = request?.url ?: return false
-                    if (destino.host == "127.0.0.1") return false
+                    if (destino.host == "127.0.0.1") return destino.port != android.net.Uri.parse(url).port
                     if (destino.scheme == "http" || destino.scheme == "https") {
                         InAppBrowserActivity.open(context, destino.toString(), destino.host ?: "Navegador")
                     }
@@ -329,7 +340,11 @@ object MediaOpener {
                 context, "${context.packageName}.provider", arquivo
             )
         }.getOrElse { arquivo.toUri() }
-        val tipo = if (caminho.endsWith(".mp3", true)) "audio/*" else "video/*"
+        val tipo = when (arquivo.extension.lowercase()) {
+            "mp3" -> "audio/*"
+            "jpg", "jpeg", "webp", "png" -> "image/*"
+            else -> "video/*"
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, tipo)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

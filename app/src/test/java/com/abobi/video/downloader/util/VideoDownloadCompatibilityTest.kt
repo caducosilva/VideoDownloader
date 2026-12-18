@@ -66,13 +66,13 @@ class VideoDownloadCompatibilityTest {
     )
 
     @Test
-    fun withAbobiFixedFormats_enforces_MP4_compatibility_and_disables_MKV_merge() {
+    fun withAbobiFixedFormats_enforces_quality_and_disables_MKV_merge() {
         val prefs = createTestPreferences(
             mergeToMkv = true,
             videoFormat = 999,
         ).withAbobiFixedFormats()
 
-        assertEquals("Video format must be FORMAT_COMPATIBILITY for universal playback", FORMAT_COMPATIBILITY, prefs.videoFormat)
+        assertEquals("Prefer the highest quality", FORMAT_QUALITY, prefs.videoFormat)
         assertFalse("mergeToMkv must be false to output .mp4", prefs.mergeToMkv)
         assertEquals(M4A, prefs.audioFormat)
         assertEquals(CONVERT_MP3, prefs.audioConvertFormat)
@@ -80,46 +80,23 @@ class VideoDownloadCompatibilityTest {
     }
 
     @Test
-    fun toFormatSorter_prioritizes_H264_video_codec_for_Samsung_S25_Ultra_hardware_decoding() {
+    fun toFormatSorter_prioritizes_resolution_and_fps_before_codec() {
         val prefs = createTestPreferences().withAbobiFixedFormats()
         val sorter = with(DownloadUtil) { prefs.toFormatSorter() }
-
-        assertTrue(
-            "Sorter should prioritize h264 for wide compatibility: $sorter",
-            sorter.contains("vcodec:h264")
-        )
+        assertTrue(sorter, sorter.startsWith("res,fps,"))
     }
 
     @Test
-    fun addOptionsForVideoDownloads_configures_recode_video_mp4_and_H264_AAC_postprocessor_args() {
+    fun video_merges_original_audio_without_reencoding() {
         val prefs = createTestPreferences().withAbobiFixedFormats()
         val request = YoutubeDLRequest("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-        with(DownloadUtil) {
-            request.addOptionsForVideoDownloads(prefs)
-        }
-
-        val allArgs = extractAllRequestOptions(request)
-
-        assertTrue(
-            "Must contain --recode-video option: $allArgs",
-            allArgs.any { it.contains("--recode-video") }
-        )
-        assertTrue(
-            "Must recode to mp4: $allArgs",
-            allArgs.contains("mp4")
-        )
-        assertTrue(
-            "Must specify postprocessor-args for VideoConvertor: $allArgs",
-            allArgs.any { it.contains("--postprocessor-args") }
-        )
-        assertTrue(
-            "Must specify libx264 and aac in VideoConvertor: $allArgs",
-            allArgs.any { it.contains("VideoConvertor:-c:v libx264 -c:a aac -pix_fmt yuv420p") }
-        )
-        assertFalse(
-            "Must NOT contain --merge-output-format mp4 to allow VideoConvertor to recode streams: $allArgs",
-            allArgs.any { it == "--merge-output-format" }
-        )
+        with(DownloadUtil) { request.addOptionsForVideoDownloads(prefs) }
+        val args = extractAllRequestOptions(request)
+        assertTrue(args.contains("--merge-output-format"))
+        assertTrue(args.contains("mp4"))
+        assertFalse(args.contains("--recode-video"))
+        assertTrue(args.contains(PreferredAudioFormat.video))
+        assertTrue(PreferredAudioFormat.video.startsWith("bv+ba[language_preference=10]"))
     }
 
     @Test

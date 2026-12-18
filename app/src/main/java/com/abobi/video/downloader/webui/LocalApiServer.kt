@@ -35,6 +35,7 @@ class LocalApiServer(private val context: Context) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val session = java.util.UUID.randomUUID().toString()
     private val engine = DownloadEngine(context)
     private var server: ServerSocket? = null
 
@@ -58,11 +59,12 @@ class LocalApiServer(private val context: Context) {
 
     fun stop() {
         runCatching { server?.close() }
+        engine.spotify.logout()
         server = null
     }
 
     // ------------------------------------------------------------------ HTTP cru
-    private fun handle(client: Socket) = client.use { socket ->
+    private fun handle(client: Socket): Unit = client.use { socket ->
         val input = BufferedInputStream(socket.getInputStream())
         val linhaPedido = readLine(input) ?: return
         val partes = linhaPedido.split(" ")
@@ -70,13 +72,21 @@ class LocalApiServer(private val context: Context) {
         val metodo = partes[0]
         val alvo = partes[1]
 
+        var authorized = false
         var tamanho = 0
         while (true) {
             val cabecalho = readLine(input) ?: break
             if (cabecalho.isEmpty()) break
+            if (cabecalho.startsWith("X-App-Session:", true)) {
+                authorized = cabecalho.substringAfter(':').trim() == session
+            }
             if (cabecalho.startsWith("Content-Length:", ignoreCase = true)) {
                 tamanho = cabecalho.substringAfter(':').trim().toIntOrNull() ?: 0
             }
+        }
+        if (alvo.startsWith("/api/") && !authorized) {
+            responder(socket.getOutputStream(), 403, "{}", "application/json")
+            return@use
         }
         val corpo = if (tamanho > 0) {
             val buffer = ByteArray(tamanho)
@@ -183,7 +193,7 @@ class LocalApiServer(private val context: Context) {
                 val quantos = engine.enqueue(
                     entradas = entradas,
                     modo = dados.optString("mode").ifBlank { null },
-                    tituloPlaylist = dados.optString("playlistTitle").ifBlank { null },
+                    tituloPlaylist = if (dados.isNull("playlistTitle")) null else dados.optString("playlistTitle").ifBlank { null },
                     formatId = dados.optString("formatId").ifBlank { null },
                 )
                 JSONObject().put("added", quantos)
@@ -245,11 +255,12 @@ class LocalApiServer(private val context: Context) {
     }
 
     private fun spotifyRota(caminho: String, dados: JSONObject): JSONObject = when (caminho) {
-        "/api/spotify/status" -> JSONObject()
-            .put("logged", false)
-            .put("reason", "no Android o Spotify e usado so por link, sem login")
-        "/api/spotify/login/start" -> JSONObject().put("ok", false)
-            .put("error", "cole o link da faixa, album ou playlist direto no campo de link")
+        "/api/spotify/status" -> engine.spotify.status()
+        "/api/spotify/login/start" -> engine.spotify.login(dados.optString("clientId").trim())
+        "/api/spotify/logout" -> {
+            engine.spotify.logout()
+            engine.spotify.status()
+        }
         else -> JSONObject().put("error", "indisponivel no Android")
     }
 

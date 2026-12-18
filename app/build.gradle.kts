@@ -51,8 +51,8 @@ sealed class Version(
 
 val currentVersion: Version = Version.Stable(
     versionMajor = 1,
-    versionMinor = 18,
-    versionPatch = 2,
+    versionMinor = 19,
+    versionPatch = 0,
 )
 
 val keystorePropertiesFile: File = rootProject.file("keystore.properties")
@@ -85,7 +85,7 @@ android {
         applicationId = "com.abobi.video.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20180200
+        versionCode = 20190000
 
         if (splitApks) {
             splits {
@@ -146,13 +146,16 @@ android {
             resValue("string", "app_name", "VideoDownloader")
         }
         debug {
+            if (project.hasProperty("preview")) {
+                isDebuggable = false
+            }
             isMinifyEnabled = false
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("debug")
             }
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
-            resValue("string", "app_name", "VideoDownloader Debug")
+            applicationIdSuffix = if (project.hasProperty("preview")) ".preview" else ".debug"
+            versionNameSuffix = if (project.hasProperty("preview")) "-beta.1" else "-debug"
+            resValue("string", "app_name", if (project.hasProperty("preview")) "VideoDownloader Beta" else "VideoDownloader Debug")
         }
     }
 
@@ -242,6 +245,7 @@ dependencies {
 
     //Unit testing libraries
     testImplementation(libs.junit4)
+    testImplementation("org.json:json:20250517")
     androidTestImplementation(libs.androidx.test.ext)
     androidTestImplementation(libs.androidx.test.espresso.core)
 //  androidTestImplementation(libs.androidx.compose.ui.test)

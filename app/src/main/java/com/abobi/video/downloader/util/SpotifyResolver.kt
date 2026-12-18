@@ -23,7 +23,7 @@ object SpotifyResolver {
     private const val TAG = "SpotifyResolver"
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
-    private val LINK = Regex("""open\.spotify\.com/(?:intl-[a-z-]+/)?(track|album|playlist)/([A-Za-z0-9]+)""")
+    private val LINK = Regex("""open\.spotify\.com/(?:intl-[a-z-]+/)?(track|album|playlist|collection)/([A-Za-z0-9]+)""")
     private val SHORT_LINK = Regex("""(?:spotify\.link|spoti\.fi)/([A-Za-z0-9]+)""")
     private val NEXT_DATA =
         Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
@@ -59,7 +59,7 @@ object SpotifyResolver {
         }
     }
 
-    private fun parse(url: String): Pair<String, String>? {
+    fun parse(url: String): Pair<String, String>? {
         val expanded = expandShortLink(url)
         return LINK.find(expanded)?.let { it.groupValues[1] to it.groupValues[2] }
     }

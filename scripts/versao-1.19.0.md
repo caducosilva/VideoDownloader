@@ -1,0 +1,5 @@
+- YouTube prioriza áudio original e usa português brasileiro como alternativa quando a informação está disponível.
+- Links do Spotify abrem em MP3. A busca usa os metadados do Spotify para encontrar uma gravação no YouTube. A versão pode variar.
+- Em **Configurações → Contas**, conecte o Spotify para ver as curtidas. É preciso um Client ID do Spotify com a URI de retorno `http://127.0.0.1:43821/callback`.
+- A fila consulta o histórico local dos MP3 em listas. Baixar a música avulsa novamente substitui o arquivo anterior.
+- A importação de perfis do Instagram é experimental. Entre na conta, toque em **Concluir**, cole o link do perfil e escolha os itens. A disponibilidade de fotos, vídeos, Reels e Stories ativos depende do acesso da conta.

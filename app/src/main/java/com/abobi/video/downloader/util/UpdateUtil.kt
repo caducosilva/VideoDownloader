@@ -31,6 +31,9 @@ import java.util.regex.Pattern
 
 object UpdateUtil {
 
+    @Volatile var availableVersion: String? = null
+        private set
+
     private const val OWNER = "caducosilva"
     private const val REPO = "VideoDownloader"
     private const val ARM64 = "arm64-v8a"
@@ -113,6 +116,7 @@ object UpdateUtil {
             if (!PreferenceUtil.isNetworkAvailableForDownload()) return@withContext
             runCatching {
                 val release = checkForUpdate(context)
+                availableVersion = release?.name
                 if (release == null) {
                     NotificationUtil.cancelUpdateNotification()
                 } else {

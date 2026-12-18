@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YouTubeDownloader - Prototipo de Interface</title>
+<title>VideoDownloader - Prototipo de Interface</title>
 <style>
 /* ============================================================
    TOKENS MATERIAL 3 (mesma paleta do app: primary 0xFF64B5F6 dark / 0xFF2196F3 light)
@@ -324,7 +324,7 @@ html[data-theme="light"] .kbd{background:#eceff5;border-color:#dadfe8}
       <div class="navbar-gesture"><i></i></div>
     </div>
   </div>
-  <div class="device-label">YouTubeDownloader &mdash; prototipo navegavel (Galaxy S25 Ultra, 412 x 892)</div>
+  <div class="device-label">VideoDownloader &mdash; prototipo navegavel (Galaxy S25 Ultra, 412 x 892)</div>
 </div>
 
 <div class="panel">
@@ -366,7 +366,7 @@ html[data-theme="light"] .kbd{background:#eceff5;border-color:#dadfe8}
 
 <script>
 /* ============================================================================
-   YouTubeDownloader - prototipo LIGADO NO YT-DLP REAL
+   VideoDownloader - prototipo LIGADO NO YT-DLP REAL
    Toda a informacao vem do backend (server.py). Nada aqui e simulado.
    ============================================================================ */
 const API = '';                       // mesma origem (http://127.0.0.1:8765)
@@ -394,8 +394,12 @@ function saveLocal(){ localStorage.setItem(LS+':local', JSON.stringify(state.loc
 function cfg(){ return (state.srv && state.srv.settings) || {}; }
 
 /* ---------------------------------------------------------------- rede */
+function localFetch(path, opts={}){
+  const headers = Object.assign({}, opts.headers, {'X-App-Session': window.AndroidBridge?.sessionKey() || ''});
+  return fetch(path, {...opts,headers});
+}
 async function api(path, opts){
-  const r = await fetch(API+path, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+  const r = await localFetch(API+path, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
   if(!r.ok) throw new Error('HTTP '+r.status);
   return r.json();
 }
@@ -517,6 +521,7 @@ SCREENS.home = () => {
       <div class="hint" id="statusLine" style="margin-top:6px;display:none"></div>
     </div>
     <div class="section-pad" style="padding-top:20px">
+      <button id="newVersion" class="btn tonal" style="display:none"></button>
       <div id="offlineBox"></div>
       <div id="currentBox"></div>
       <div class="segmented">
@@ -524,8 +529,8 @@ SCREENS.home = () => {
         <button id="segAudio" class="${mode==='audio'?'sel':''}">${ic('music')} Audio</button>
       </div>
       <div class="tf" id="urlField">
-        <input id="urlInput" placeholder="YouTube, YouTube Music ou Spotify" value="${esc(state.url)}" autocomplete="off" spellcheck="false">
-        <label>Link do video</label>
+        <input id="urlInput" placeholder="YouTube, Spotify ou Instagram" value="${esc(state.url)}" autocomplete="off" spellcheck="false">
+        <label>Link de mídia, lista ou perfil</label>
         <button class="icon-btn small clear" id="btnClear" style="display:${state.url?'grid':'none'}">${ic('close')}</button>
       </div>
       <div id="errorBox"></div>
@@ -539,16 +544,31 @@ SCREENS.home = () => {
     <button class="fab primary" id="fabDownload" title="Baixar">${ic('download')}</button>
   </div>`;
 };
+function syncSource(el){
+  const spotify = /https?:\/\/(?:(?:open\.)?spotify\.com|spotify\.link|spoti\.fi)\//i.test(state.url);
+  const video=el.querySelector('#segVideo'), audio=el.querySelector('#segAudio');
+  if(!video || !audio) return;
+  const profile=/^https?:\/\/(?:www\.)?instagram\.com\/[a-z0-9._]+\/?(?:\?.*)?$/i.test(state.url.trim());
+  video.style.display=spotify?'none':'';
+  video.disabled=profile;
+  video.innerHTML=ic('movie')+(profile?' Fotos, Reels e Stories':' Vídeo');
+  audio.style.display=profile?'none':'';
+  video.classList.toggle('sel', profile || (!spotify && cfg().mode!=='audio'));
+  audio.classList.toggle('sel', spotify || cfg().mode==='audio');
+  audio.disabled=spotify;
+  audio.innerHTML=ic('music')+(spotify?' MP3':' Áudio');
+}
 WIRE.home = (el) => {
+  syncSource(el);
   el.querySelector('#btnSettings').onclick = ()=>go('settings');
   el.querySelector('#btnTasks').onclick = ()=>go('tasks',{up:true});
   el.querySelector('#btnQueue').onclick = ()=>go('queue',{up:true});
   el.querySelector('#segVideo').onclick = ()=>switchMode('video');
   el.querySelector('#segAudio').onclick = ()=>switchMode('audio');
   const input = el.querySelector('#urlInput');
-  input.oninput = e=>{ state.url=e.target.value; el.querySelector('#btnClear').style.display = state.url?'grid':'none'; };
+  input.oninput = e=>{ state.url=e.target.value; syncSource(el); el.querySelector('#btnClear').style.display = state.url?'grid':'none'; };
   input.onkeydown = e=>{ if(e.key==='Enter'){ input.blur(); startFromInput(); } };
-  el.querySelector('#btnClear').onclick = ()=>{ state.url=''; input.value=''; el.querySelector('#btnClear').style.display='none'; };
+  el.querySelector('#btnClear').onclick = ()=>{ state.url=''; input.value=''; syncSource(el); el.querySelector('#btnClear').style.display='none'; };
   el.querySelector('#fabPaste').onclick = pasteIntoInput;
   el.querySelector('#fabDownload').onclick = startFromInput;
   syncHome();
@@ -558,8 +578,7 @@ async function switchMode(m){
   const el = viewport.lastElementChild;
   el.querySelector('#segVideo').classList.toggle('sel', m==='video');
   el.querySelector('#segAudio').classList.toggle('sel', m==='audio');
-  const s = cfg();
-  toast(m==='video' ? `Video ${s.videoRes}p ${s.videoFmt.toUpperCase()}` : `Audio ${s.audioFmt.toUpperCase()} ${s.audioBitrate} kbps`);
+  toast(m==='video' ? 'Vídeo • melhor qualidade disponível' : 'Áudio • MP3');
 }
 
 function thumbBox(item, big){
@@ -574,6 +593,10 @@ function syncHome(){
   if(current()!=='home') return;
   const el = viewport.lastElementChild; if(!el||!el.querySelector('#urlInput')) return;
   const srv = state.srv;
+  const update=el.querySelector('#newVersion');
+  update.style.display=srv?.update?'flex':'none';
+  update.textContent='Versão '+(srv?.update||'')+' disponível no GitHub';
+  update.onclick=()=>window.AndroidBridge.openReleases();
   const cur = srv && srv.current;
   const active = !!cur;
 
@@ -586,12 +609,12 @@ function syncHome(){
   el.querySelector('#offlineBox').innerHTML = state.online ? '' :
     `<div class="errbox" style="background:var(--surface-container-high);color:var(--on-surface)">
        <div class="et">${ic('info')} Backend desligado</div>
-       <div style="font-size:12.5px;margin-top:6px;line-height:1.5">Rode <b>python server.py</b> na pasta prototype para o yt-dlp funcionar.</div>
+       <div style="font-size:12.5px;margin-top:6px;line-height:1.5">Aguardando o serviço de downloads do Android.</div>
      </div>`;
 
   el.querySelector('#topSpinner').style.display = (active||state.busyInfo) ? 'block' : 'none';
   const sl = el.querySelector('#statusLine');
-  if(state.busyInfo){ sl.style.display='block'; sl.textContent='Obtendo informacoes do video...'; }
+  if(state.busyInfo){ sl.style.display='block'; sl.textContent='Lendo o link e procurando mídias...'; }
   else if(active){ sl.style.display='block'; sl.textContent = cur.status==='downloading' ? `Baixando ${Math.round(cur.progress)}%` : (cur.text||'Processando...'); }
   else sl.style.display='none';
 
@@ -644,7 +667,7 @@ function syncHome(){
         </div>`:''}
       </div>`;
     const of = db.querySelector('#btnOpenFile');
-    if(of) of.onclick = ()=>fetch('/api/open?path='+encodeURIComponent(last.file));
+    if(of) of.onclick = ()=>localFetch('/api/open?path='+encodeURIComponent(last.file));
   } else db.innerHTML='';
 
   /* fila resumida */
@@ -704,7 +727,7 @@ async function getSystemClipboardText() {
 
   // 2. Servidor local /api/clipboard
   try {
-    const res = await fetch('/api/clipboard');
+    const res = await localFetch('/api/clipboard');
     if (res.ok) {
       const data = await res.json();
       if (typeof data.text === 'string' && data.text.length > 0) return data.text;
@@ -719,20 +742,6 @@ async function getSystemClipboardText() {
   } catch(e) {}
 
   return '';
-}
-
-// Polyfill para navigator.clipboard.readText
-if (typeof navigator !== 'undefined') {
-  if (!navigator.clipboard) navigator.clipboard = {};
-  const origReadText = typeof navigator.clipboard.readText === 'function' ? navigator.clipboard.readText.bind(navigator.clipboard) : null;
-  navigator.clipboard.readText = async function() {
-    const sys = await getSystemClipboardText();
-    if (sys) return sys;
-    if (origReadText) {
-      try { return await origReadText(); } catch(e) { return ''; }
-    }
-    return '';
-  };
 }
 
 function resolveAutoPaste(clipboardUrl, currentUrl, lastPasted) {
@@ -770,7 +779,7 @@ async function checkAutoPaste(force = false) {
   const el = viewport.lastElementChild;
   if (el) {
     const input = el.querySelector('#urlInput');
-    if (input) input.value = target;
+    if (input) { input.value = target; syncSource(el); }
     const btn = el.querySelector('#btnClear');
     if (btn) btn.style.display = 'grid';
   }
@@ -799,7 +808,7 @@ async function pasteIntoInput(){
   const el = viewport.lastElementChild;
   if (el) {
     const input = el.querySelector('#urlInput');
-    if (input) input.value = u;
+    if (input) { input.value = u; syncSource(el); }
     const btn = el.querySelector('#btnClear');
     if (btn) btn.style.display = 'grid';
   }
@@ -808,6 +817,7 @@ async function pasteIntoInput(){
 
 async function startFromInput(){
   const url = (state.url||'').trim();
+  if(state.busyInfo) return;
   if(!url){ toast('Cole um link primeiro'); return; }
   if(!looksLikeUrl(url)){ toast('Isso nao e um link'); return; }
   state.lastError = null;
@@ -816,8 +826,13 @@ async function startFromInput(){
   try{ info = await api('/api/info?url='+encodeURIComponent(url)); }
   catch(e){ state.busyInfo=false; state.lastError='Backend nao respondeu: '+e.message; syncHome(); return; }
   state.busyInfo = false;
+  if(url!==state.url.trim()){ syncHome(); return; }
   if(info.error){ state.lastError = info.error; syncHome(); return; }
 
+  if(info.kind==='collection'){
+    openPlaylistChoice(info);
+    return;
+  }
   state.formats = {title: info.video.title, url, video: info.formats.video, audio: info.formats.audio};
 
   if(info.kind==='both' && info.playlist && state.localPrefs.downloadPlaylist){
@@ -836,6 +851,7 @@ async function enqueue(entries, playlistTitle, formatId, forceAudio){
     entries: entries.map(e=>({url:e.url, title:e.title, uploader:e.uploader, duration:e.duration, thumbnail:e.thumbnail, size:e.size, album:e.album})),
     mode: forceAudio ? 'audio' : cfg().mode, playlistTitle, formatId, start:true
   });
+  if(r.error){ toast(r.error); return r; }
   await refresh();
   toast(r.added===1 ? 'Baixando: '+ (entries[0].title||'').slice(0,28) : r.added+' itens na fila');
   return r;
@@ -843,9 +859,10 @@ async function enqueue(entries, playlistTitle, formatId, forceAudio){
 
 function openPlaylistChoice(info){
   const pl = info.playlist;
-  const puro = !/[?&]v=/.test(state.url);   // link de playlist pura, sem video especifico
-  const d = scrim(`<div class="dialog"><h3>Playlist encontrada</h3>
-    <p><b>${esc(pl.title)}</b><br>${pl.count} video(s) identificado(s). O que voce quer baixar?</p>
+  const puro = info.kind==='collection' || !/[?&]v=/.test(state.url);   // link de playlist pura, sem video especifico
+  const d = scrim(`<div class="dialog"><h3>${info.source==='instagram'?'Perfil do Instagram':'Playlist encontrada'}</h3>
+    <p><b>${esc(pl.title)}</b><br>${pl.count} ${info.source==='spotify'?'faixas em MP3':info.source==='instagram'?'fotos e vídeos':'itens'}.</p>
+    <p>${esc(info.warning||'')}</p>
     <div class="actions" style="flex-direction:column;align-items:stretch;gap:6px">
       <button class="btn" data-all>Baixar todos os ${pl.count}</button>
       <button class="btn tonal" data-some>Escolher quais</button>
@@ -857,7 +874,7 @@ function openPlaylistChoice(info){
   if(one) one.onclick = ()=>{ closeScrim(); enqueue([info.video]); };
   d.querySelector('[data-all]').onclick = async()=>{
     closeScrim();
-    await enqueue(pl.entries, pl.title);
+    await enqueue(pl.entries, pl.title, null, info.source==='spotify');
   };
   d.querySelector('[data-some]').onclick = ()=>{
     closeScrim();
@@ -907,7 +924,7 @@ SCREENS.queue = () => {
   </div>
   ${q.length&&!cur?`
   <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 20px;background:var(--surface-container);display:flex;gap:10px;align-items:center">
-    <div style="flex:1;font-size:12.5px;color:var(--on-surface-variant)">${cfg().mode==='audio'?(cfg().audioFmt||'mp3').toUpperCase()+' '+cfg().audioBitrate+' kbps':cfg().videoRes+'p '+(cfg().videoFmt||'mp4')}</div>
+    <div style="flex:1;font-size:12.5px;color:var(--on-surface-variant)">${cfg().mode==='audio'?'MP3':'Melhor qualidade disponível'}</div>
     <button class="btn" id="qStart">${ic('play')} Iniciar fila</button>
   </div>`:''}
   <div class="fab-col" style="bottom:${q.length&&!cur?'88px':'20px'}">
@@ -972,7 +989,14 @@ function openAddUrl(){
     const valid = urls.filter(looksLikeUrl);
     closeScrim();
     if(!valid.length){ toast('Nenhum link valido'); return; }
-    await post('/api/queue/add', {entries: valid.map(u=>({url:u})), mode: cfg().mode, start:true});
+    for (const u of valid) {
+      if(/spotify\.com|spotify\.link|spoti\.fi|instagram\.com|[?&]list=/i.test(u)){
+        const info=await api('/api/info?url='+encodeURIComponent(u));
+        if(info.error){ toast(info.error); continue; }
+        const pl=info.playlist;
+        await enqueue(pl?pl.entries:[info.video],pl?pl.title:null,null,info.source==='spotify');
+      }else await enqueue([{url:u}]);
+    }
     await refresh(); paint('anim-in');
     toast(valid.length+' adicionado(s)'+(urls.length-valid.length?', '+(urls.length-valid.length)+' ignorado(s)':''));
   };
@@ -1185,11 +1209,13 @@ SCREENS.account = () => {
           </div>
         </div>
       </div>
-      <div class="hint" style="line-height:1.6;margin:10px 0">
-        O Spotify tem DRM e nao entrega o audio. O login serve para ler suas playlists e curtidas;
-        cada faixa e baixada da versao equivalente no YouTube com as tags e a capa do Spotify.
-      </div>
-      <div class="hint" style="line-height:1.6">No celular nao precisa de login no Spotify: cole o link da faixa, album ou playlist no campo de link.</div>
+      <p class="hint">O Spotify fornece os dados da música. O MP3 vem de uma gravação correspondente no YouTube.</p>
+      ${sp.logged ? `<button class="btn" id="spLiked">Baixar músicas curtidas</button>
+        <button class="btn text" id="spOut">Desconectar Spotify</button>` :
+        `<p class="hint">Para listas privadas e curtidas, cadastre um app no Spotify for Developers com a URI de retorno abaixo. Use apenas o Client ID.</p>
+        <code style="user-select:text;font-size:12px">${esc(sp.redirect||'http://127.0.0.1:43821/callback')}</code>
+        <div class="tf"><input id="spId" placeholder="Client ID" value="${esc(sp.clientId||'')}" autocomplete="off"></div>
+        <button class="btn tonal" id="spLogin">Entrar no Spotify</button>`}
     </div>
     <div style="height:24px"></div>
   </div>`;
@@ -1230,21 +1256,22 @@ WIRE.account = (el)=>{
     };
     setTimeout(()=>d.querySelector('#ck').focus(),60);
   };
-  const sps = el.querySelector('#spSave');
-  if(sps) sps.onclick = async()=>{
-    toast('Lendo a sessao do Spotify...');
-    const r = await post('/api/spotify/login/save');
-    Object.assign(state.sp, r, {logged: !!r.logged});
+  const login=el.querySelector('#spLogin');
+  if(login) login.onclick=async()=>{
+    const r=await post('/api/spotify/login/start',{clientId:el.querySelector('#spId').value.trim()});
+    if(r.error){ toast(r.error); return; }
+    Object.assign(state.sp,r);
     paint('anim-in');
-    toast(r.logged ? 'Spotify conectado: '+(r.user||'') : 'Nao conectou: '+esc((r.error||r.reason||'').slice(0,60)));
   };
-  const sl = el.querySelector('#spLists');
-  if(sl) sl.onclick = async()=>{
-    toast('Buscando suas playlists do Spotify...');
-    const r = await api('/api/spotify/mylists');
-    if(r.error){ toast('Erro: '+r.error.slice(0,60)); return; }
-    state.splists = r.playlists;
-    go('splists',{up:true});
+  if(state.sp.waiting) setTimeout(async()=>{
+    if(current()!=='account') return;
+    await loadSpotify();
+    if(current()==='account') paint('anim-in');
+  },2000);
+  const liked=el.querySelector('#spLiked');
+  if(liked) liked.onclick=()=>{
+    state.url='https://open.spotify.com/collection/tracks';
+    state.stack=['home']; paint('anim-in'); startFromInput();
   };
   const so = el.querySelector('#spOut');
   if(so) so.onclick = async()=>{
@@ -1318,7 +1345,7 @@ SCREENS.settings = () => `
   ${bar('Configuracoes')}
   <div class="page-scroll">
     <div style="padding:8px 24px 20px"><div class="display-title" style="font-size:30px">Configuracoes</div></div>
-    ${prefRow('user','Contas','Google/YouTube, Instagram, Facebook e TikTok no navegador interno','account')}
+    ${prefRow('user','Contas','Spotify, YouTube, Instagram, Facebook e TikTok','account')}
     ${prefRow('tune','Geral','Playlists, formato antes de baixar, SponsorBlock','general')}
     ${prefRow('movie','Formato e qualidade','Resolucao, MP3 e metadados ID3','format')}
     ${prefRow('folder','Pasta de download','Onde os arquivos sao salvos','directory')}
@@ -1349,17 +1376,13 @@ SCREENS.format = () => `
   ${bar('Formato e qualidade')}
   <div class="page-scroll">
     <div class="subtitle">Video</div>
-    ${chipSrv('videoRes','Resolucao (teto do app: 1080p 30fps)',[['1080','1080p'],['720','720p'],['480','480p'],['360','360p']])}
-    ${chipSrv('videoFmt','Container',[['mp4','mp4'],['mkv','mkv'],['webm','webm']])}
-    ${swSrv('preferCompat','Compatibilidade maxima','Prioriza H.264 + AAC. Sem isso o YouTube entrega AV1/Opus, que muito player Android nao abre')}
-    ${swSrv('maxFps30','Limitar a 30 fps','Teto fixo de 30 fps. Se o video so tiver 60 fps na resolucao escolhida, o ffmpeg converte')}
+    <p class="hint" style="padding:0 24px">Melhor resolução e taxa de quadros disponíveis. No YouTube, o áudio original tem preferência. Se faltar a identificação, o app procura português do Brasil.</p>
     <div class="divider"></div>
     <div class="subtitle">Duplicados</div>
-    ${swSrv('skipDuplicates','Nao baixar duplicados','Se ja existir arquivo com o mesmo nome e o mesmo tamanho exato, pula. Se o tamanho for diferente, salva como (2)')}
+    ${swSrv('skipDuplicates','Pular MP3 já baixados em listas','Consulta o banco local e confere o arquivo. Uma música avulsa substitui o MP3 anterior. Vídeos sempre baixam novamente.')}
     <div class="divider"></div>
     <div class="subtitle">Audio</div>
-    ${chipSrv('audioFmt','Formato',[['mp3','mp3'],['m4a','m4a'],['opus','opus'],['flac','flac']])}
-    ${chipSrv('audioBitrate','Bitrate',[['128','128k'],['192','192k'],['256','256k'],['320','320k']])}
+    <p class="hint" style="padding:0 24px">MP3 com taxa de bits variável na melhor qualidade do conversor.</p>
     ${swSrv('embedThumb','Embutir capa','A miniatura vira a arte do arquivo')}
     ${swSrv('embedMetadata','Embutir metadados','Titulo, artista e ano gravados no arquivo')}
     ${swSrv('embedSubs','Embutir legendas','Baixa legendas pt/en quando existirem')}
@@ -1370,7 +1393,7 @@ WIRE.format = wireCommon;
 SCREENS.directory = () => `
   ${bar('Pasta de download')}
   <div class="page-scroll">
-    <div style="padding:14px 24px 4px" class="hint">Todo download vai direto para uma destas duas pastas, conforme o modo escolhido na tela inicial.</div>
+    <div style="padding:14px 24px 4px" class="hint">Fotos do Instagram ficam na pasta fotos, ao lado das pastas de áudio e vídeo.</div>
     ${pathSrv('dirAudio','Audio (modo Audio)')}
     ${pathSrv('dirVideo','Video (modo Video)')}
     <div class="divider"></div>
@@ -1382,7 +1405,7 @@ SCREENS.directory = () => `
   </div>`;
 WIRE.directory = (el)=>{
   wireCommon(el);
-  el.querySelector('#openAudioDir').onclick = ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio));
+  el.querySelector('#openAudioDir').onclick = ()=>localFetch('/api/open?path='+encodeURIComponent(cfg().dirAudio));
 };
 
 SCREENS.network = () => `
@@ -1422,15 +1445,30 @@ SCREENS.about = () => `
   <div class="page-scroll">
     <div style="padding:24px;text-align:center">
       <div style="width:76px;height:76px;border-radius:22px;margin:0 auto 14px;background:linear-gradient(135deg,var(--primary),var(--tertiary));display:grid;place-items:center;color:#fff">${ic('download')}</div>
-      <div style="font-size:20px;font-weight:600">YouTubeDownloader</div>
-      <div class="hint" style="margin-top:4px">prototipo &middot; yt-dlp ${esc((state.srv&&state.srv.ytdlp)||'?')}</div>
+      <div style="font-size:20px;font-weight:600">VideoDownloader</div>
+      <div class="hint" style="margin-top:4px">${esc(state.srv?.appVersion||"")} &middot; yt-dlp ${esc((state.srv&&state.srv.ytdlp)||'?')}</div>
     </div>
+    <div style="text-align:center"><button id="releases" class="btn">Ver atualização no GitHub</button><button id="updateExtractor" class="btn tonal">Atualizar yt-dlp</button></div>
     ${actRow('info','Licenca','GPL-3.0 - Carlos Eduardo')}
-    ${actRow('link','Repositorio','github.com/caducosilva/YouTubeDownloader')}
+    ${actRow('link','Repositorio','github.com/caducosilva/VideoDownloader')}
     ${actRow('heart','Creditos','yt-dlp, ffmpeg, Material 3')}
     <div style="height:24px"></div>
   </div>`;
-WIRE.about = wireCommon;
+WIRE.about = (el)=>{
+  wireCommon(el);
+  el.querySelector('#releases').onclick=()=>window.AndroidBridge.openReleases();
+  const btn=el.querySelector('#updateExtractor');
+  btn.onclick=async()=>{
+    if(state.srv?.running){toast('Aguarde o fim da fila.');return;}
+    btn.disabled=true;
+    try{
+      const result=await post('/api/ytdlp/update');
+      toast(result.ok?'yt-dlp '+result.version:(result.error||'Falha ao atualizar'));
+      await refresh();
+      if(current()==='about') paint('anim-in');
+    }finally{btn.disabled=false;}
+  };
+};
 
 /* ============================================================================
    LINHAS
@@ -1609,8 +1647,8 @@ function setTheme(t){
   document.querySelectorAll('[data-theme-btn]').forEach(x=>x.classList.toggle('on', x.dataset.themeBtn===t));
 }
 function bindPanel(id, fn){ const b=document.getElementById(id); if(b) b.onclick=fn; }
-bindPanel('actOpenMp3', ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio)));
-bindPanel('actOpenMp4', ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirVideo)));
+bindPanel('actOpenMp3', ()=>localFetch('/api/open?path='+encodeURIComponent(cfg().dirAudio)));
+bindPanel('actOpenMp4', ()=>localFetch('/api/open?path='+encodeURIComponent(cfg().dirVideo)));
 bindPanel('actCancel', async()=>{ await post('/api/cancel'); toast('Cancelando download'); });
 bindPanel('actClearQueue', async()=>{ await post('/api/queue/clear'); await refresh(); toast('Fila limpa'); });
 

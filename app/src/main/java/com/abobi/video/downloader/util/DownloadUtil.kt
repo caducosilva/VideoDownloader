@@ -390,6 +390,10 @@ object DownloadUtil {
         },
         val outputTemplate: String = OUTPUT_TEMPLATE_DEFAULT,
         val useDownloadArchive: Boolean = false,
+        val queueItem: Boolean = false,
+        val singleItem: Boolean = false,
+        val previousMp3: String? = null,
+        val spotify: SpotifyResolver.Track? = null,
         val embedMetadata: Boolean = EMBED_METADATA.getBoolean(),
         val supportAv1HardwareDecoding: Boolean = checkIfAv1HardwareAccelerated(),
         val mergeAudioStream: Boolean = false,
@@ -726,7 +730,7 @@ object DownloadUtil {
     ): Result<List<String>> {
         if (videoInfo == null) return Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
 
-        val spotifyTrack = SpotifyResolver.trackFor(videoInfo.originalUrl ?: videoInfo.webpageUrl)
+        val spotifyTrack = if (downloadPreferences.queueItem) downloadPreferences.spotify else SpotifyResolver.trackFor(videoInfo.originalUrl ?: videoInfo.webpageUrl)
         val effectivePreferences = downloadPreferences.withAbobiFixedFormats().let { prefs ->
             // Faixa vinda do Spotify sempre vira audio e usa o nome "Artista - Faixa".
             if (spotifyTrack != null) {
@@ -780,7 +784,11 @@ object DownloadUtil {
             // Android 16 (API 36)+: FUSE blocks rename() for FFmpeg merge output files in shared
             // storage. Route yt-dlp output to app-private cache where all file ops work freely,
             // then copy finished files to the public Downloads destination.
-            val privateTmpDir: File? = if (Build.VERSION.SDK_INT >= 36 && !sdcard && !privateDirectory) {
+            val privateTmpDir: File? = if (queueItem) {
+                File(context.externalCacheDir ?: context.cacheDir, "job-" + java.util.UUID.randomUUID()).apply {
+                    check(mkdirs())
+                }
+            } else if (Build.VERSION.SDK_INT >= 36 && !sdcard && !privateDirectory) {
                 (context.getExternalCacheDir() ?: context.cacheDir)
                     .resolve("ytdlp/${videoInfo.id}")
                     .apply { mkdirs() }
@@ -930,6 +938,26 @@ object DownloadUtil {
                 )
             }
 
+            if (queueItem && privateTmpDir != null) {
+                return runCatching {
+                    try {
+                        ytdlpResult.getOrThrow()
+                        val media = privateTmpDir.walkTopDown().filter {
+                            it.isFile && it.length() > 0 && if (extractAudio || videoInfo.vcodec == "none") it.extension == "mp3"
+                            else it.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov", "m4v", "3gp", "flv", "avi", "ts")
+                        }.maxByOrNull { it.length() } ?: error("Arquivo final não encontrado")
+                        val saved = MediaOutput.publish(
+                            media, File(downloadPath), FileUtil.sanitizeFilenamePart(outputName(this, videoInfo)),
+                            previousMp3?.let { File(it) }, singleItem
+                        )
+                        MediaScannerConnection.scanFile(context, arrayOf(saved.path), null, null)
+                        listOf(saved.absolutePath)
+                    } finally {
+                        privateTmpDir.deleteRecursively()
+                    }
+                }
+            }
+
             // Android 16+: copy completed files from private cache to the public download dir,
             // then delete the cache regardless of outcome to avoid stale storage.
             // Always flatten into video/ or audio/ root (no nested channel/playlist folders).
@@ -970,14 +998,8 @@ object DownloadUtil {
         }
     }
 
-    private fun onFinishDownloading(
-        preferences: DownloadPreferences,
-        videoInfo: VideoInfo,
-        downloadPath: String,
-        sdcardUri: String
-    ): Result<List<String>> = preferences.run {
-        // YouTube / YouTube Music keep the real track name; everything else gets an opaque name.
-        val uniqueBaseName = FileUtil.buildDownloadBaseName(
+    private fun outputName(preferences: DownloadPreferences, videoInfo: VideoInfo): String {
+        return FileUtil.buildDownloadBaseName(
             webpageUrl = videoInfo.webpageUrl,
             extractorKey = videoInfo.extractorKey.ifBlank { videoInfo.extractor },
             // titulo forcado (ex: faixa do Spotify) ja traz o artista: nao repete o canal
@@ -988,6 +1010,16 @@ object DownloadUtil {
             },
         )
 
+    }
+
+    private fun onFinishDownloading(
+        preferences: DownloadPreferences,
+        videoInfo: VideoInfo,
+        downloadPath: String,
+        sdcardUri: String
+    ): Result<List<String>> = preferences.run {
+        // YouTube / YouTube Music keep the real track name; everything else gets an opaque name.
+        val uniqueBaseName = outputName(preferences, videoInfo)
         Log.d(TAG, "onFinishDownloading: $uniqueBaseName privateMode=$privateMode")
 
         fun finishWithPaths(paths: List<String>): Result<List<String>> {
