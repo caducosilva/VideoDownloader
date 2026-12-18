@@ -1,0 +1,19 @@
+name: Attach verified Android 1.19.0 APK
+on:
+  push:
+    branches: [attach-android-1.19.0]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check release checksum
+        run: |
+          curl -fLsS --retry 3 https://raw.githubusercontent.com/caducosilva/VideoDownloader/554fe36fb7d618ac98a06eaad91a3950de2e17e5/VideoDownloader-1.19.0-arm64-v8a-release.apk -o VideoDownloader-1.19.0-arm64-v8a-release.apk
+          echo "a0ac7a4ab4cd7eed6ddb05dfcb1aab4b55c00e24e762b225f4f88e858d5ba450  VideoDownloader-1.19.0-arm64-v8a-release.apk" | sha256sum --check
+      - name: Attach to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v1.19.0 VideoDownloader-1.19.0-arm64-v8a-release.apk --repo caducosilva/VideoDownloader
