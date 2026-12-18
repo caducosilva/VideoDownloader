@@ -194,7 +194,6 @@ class LocalApiServer(private val context: Context) {
                     entradas = entradas,
                     modo = dados.optString("mode").ifBlank { null },
                     tituloPlaylist = if (dados.isNull("playlistTitle")) null else dados.optString("playlistTitle").ifBlank { null },
-                    formatId = dados.optString("formatId").ifBlank { null },
                 )
                 JSONObject().put("added", quantos)
             }
@@ -224,7 +223,7 @@ class LocalApiServer(private val context: Context) {
                 JSONObject().put("ok", true)
             }
 
-            caminho == "/api/settings" -> engine.updateSettings(dados)
+            caminho == "/api/mode" -> engine.updateMode(dados)
 
             caminho == "/api/ytdlp/update" -> engine.updateYtDlp()
 
@@ -240,13 +239,11 @@ class LocalApiServer(private val context: Context) {
                 JSONObject().put("ok", LoginLauncher.abrir(context, site))
             }
 
-            caminho == "/api/login/import" -> engine.importCookies(dados.optString("text"))
 
             caminho == "/api/login/save" -> engine.saveLoginFromWebView()
 
             caminho == "/api/login/logout" -> engine.logout()
 
-            caminho == "/api/mylists" -> engine.myPlaylists()
 
             caminho.startsWith("/api/spotify/") -> spotifyRota(caminho, dados)
 

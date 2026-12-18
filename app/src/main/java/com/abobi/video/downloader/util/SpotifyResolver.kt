@@ -122,70 +122,85 @@ object SpotifyResolver {
      * Procura no YouTube a faixa equivalente, comparando duracao e titulo.
      * Retorna a URL do video escolhido.
      */
-    fun findOnYouTube(track: Track): String? {
-        val consultas = listOfNotNull(
-            "${track.artist} ${track.name}".trim().ifBlank { null },
-            "${track.artist} ${track.name} audio".trim().ifBlank { null },
-            track.name.ifBlank { null },
-        )
-        var melhor: Pair<String, Double>? = null
-        for (consulta in consultas) {
-            val candidatos = runCatching { buscar(consulta) }.getOrElse {
-                Log.w(TAG, "busca falhou: ${it.message}")
-                emptyList()
+    fun findOnYouTube(track: Track): String? = candidates(track).firstOrNull()
+
+    fun findCandidates(track: Track): List<String> = candidates(track)
+
+    internal fun candidates(track: Track, search: (String) -> List<Candidate> = ::searchYouTube): List<String> {
+        val artist = track.artist.substringBefore(",").trim()
+        val query = "$artist ${track.name}".trim()
+        val musicQuery = java.net.URLEncoder.encode(query, "UTF-8")
+        val requests = listOf(
+            "ytsearch8:$query official audio",
+            "https://music.youtube.com/search?q=$musicQuery#songs",
+            "ytsearch8:$query",
+            "ytsearch8:${track.name} $artist ${track.album.takeUnless { it == track.name }.orEmpty()}".trimEnd(),
+        ).distinct()
+        val ranked = mutableMapOf<String, Int>()
+        for (request in requests) {
+            for (candidate in runCatching { search(request) }.getOrDefault(emptyList())) {
+                val score = score(candidate, track) ?: continue
+                ranked.merge(candidate.url, score, ::maxOf)
             }
-            for (c in candidatos) {
-                val nota = pontuar(c, track) ?: continue
-                if (melhor == null || nota > melhor!!.second) melhor = c.url to nota
-            }
-            if ((melhor?.second ?: 0.0) >= 130.0) break
+            if (ranked.size >= 3 && (ranked.values.maxOrNull() ?: 0) >= 110) break
         }
-        return melhor?.first
+        return ranked.entries.sortedByDescending { it.value }.take(4).map { it.key }
     }
 
-    private data class Candidato(val url: String, val titulo: String, val canal: String, val duracao: Int)
+    internal data class Candidate(val url: String, val title: String, val channel: String, val duration: Int)
 
-    private fun buscar(consulta: String): List<Candidato> {
-        val request = YoutubeDLRequest("ytsearch5:$consulta").apply {
+    private fun searchYouTube(query: String): List<Candidate> {
+        val request = YoutubeDLRequest(query).apply {
             addOption("--flat-playlist")
             addOption("--dump-single-json")
+            addOption("--playlist-end", "8")
+            addOption("--socket-timeout", "10")
+            addOption("--retries", "1")
             addOption("--no-warnings")
             addOption("--ignore-config")
             if (CookieHelper.cookiesFileAvailable()) {
                 addOption("--cookies", context.getCookiesFile().absolutePath)
             }
         }
-        val saida = YoutubeDL.getInstance().execute(request).out
-        val entradas = JSONObject(saida).optJSONArray("entries") ?: return emptyList()
-        return (0 until entradas.length()).mapNotNull { i ->
-            val e = entradas.optJSONObject(i) ?: return@mapNotNull null
-            val id = e.optString("id")
-            if (id.isBlank()) return@mapNotNull null
-            Candidato(
-                url = e.optString("url").ifBlank { "https://www.youtube.com/watch?v=$id" },
-                titulo = e.optString("title"),
-                canal = e.optString("uploader").ifBlank { e.optString("channel") },
-                duracao = e.optDouble("duration", 0.0).toInt(),
+        val entries = JSONObject(YoutubeDL.getInstance().execute(request).out)
+            .optJSONArray("entries") ?: return emptyList()
+        return (0 until entries.length()).mapNotNull { i ->
+            val entry = entries.optJSONObject(i) ?: return@mapNotNull null
+            val id = entry.optString("id")
+            if (!id.matches(Regex("[A-Za-z0-9_-]{11}"))) return@mapNotNull null
+            Candidate(
+                YoutubeUrlHelper.toWatchUrl(id), entry.optString("title"),
+                entry.optString("uploader").ifBlank { entry.optString("channel") },
+                entry.optDouble("duration", 0.0).toInt(),
             )
         }
     }
 
-    private fun pontuar(c: Candidato, track: Track): Double? {
-        val alvo = track.durationSeconds
-        if (alvo > 0 && c.duracao > 0 && kotlin.math.abs(c.duracao - alvo) > 25) return null
-        var nota = 100.0
-        if (alvo > 0 && c.duracao > 0) nota -= kotlin.math.abs(c.duracao - alvo) * 4.0
-        val titulo = c.titulo.lowercase()
-        if (c.canal.endsWith("- Topic")) nota += 30
-        if (track.name.isNotBlank() && titulo.contains(track.name.lowercase().take(18))) nota += 20
-        track.artist.split(",").forEach { a ->
-            val nome = a.trim().lowercase()
-            if (nome.length >= 3 && (titulo.contains(nome) || c.canal.lowercase().contains(nome))) nota += 10
-        }
-        listOf("cover", "reaction", "karaoke", "instrumental").forEach { ruim ->
-            if (titulo.contains(ruim) && !track.name.lowercase().contains(ruim)) nota -= 25
-        }
-        return nota
+    private fun normalized(text: String) =
+        java.text.Normalizer.normalize(text.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD)
+            .replace(Regex("""\p{M}+"""), "")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
+    internal fun score(candidate: Candidate, track: Track): Int? {
+        val rawName = normalized(track.name)
+        val name = normalized(track.name.replace(Regex("""\s*\((?:feat\.?|ft\.?).*?\)""", RegexOption.IGNORE_CASE), ""))
+        val artist = normalized(track.artist.substringBefore(","))
+        val title = normalized(candidate.title)
+        val channel = normalized(candidate.channel)
+        fun contains(text: String, value: String) = value.isNotBlank() && " $value " in " $text "
+        if (!contains(title, name)) return null
+        val artistMatch = contains(title, artist) || contains(channel, artist)
+        val delta = if (track.durationSeconds > 0 && candidate.duration > 0)
+            kotlin.math.abs(track.durationSeconds - candidate.duration) else null
+        if (delta != null && delta > 25) return null
+        if (!artistMatch && (delta == null || delta > 5)) return null
+        val variants = listOf("cover", "karaoke", "reaction", "instrumental", "slowed", "sped up",
+            "remix", "ao vivo", "live", "acoustic", "acustico")
+        if (variants.any { contains(title, it) && !contains(rawName, it) }) return null
+        return 55 + (if (artistMatch) 30 else 0) +
+            (if (contains(channel, artist) && channel.endsWith(" topic")) 24 else 0) +
+            (if (contains(title, "official audio")) 12 else 0) +
+            (delta?.let { 30 - it } ?: 0)
     }
 
     /**

@@ -40,20 +40,20 @@ Use o app para conteúdos que você tem permissão para baixar. A fila funciona 
 
 ### Contas
 - **Google:** login na sua conta para acessar playlists privadas, curtidas e YouTube Music. Você digita a senha na página real do Google; o app guarda apenas os cookies de sessão.
-- **Instagram** — entre em **Configurações → Contas**, toque em **Concluir** e cole o link do perfil. Selecione as mídias ou use **Baixar todos**. A importação experimental inclui carrosséis, Reels e Stories ativos disponíveis à sua conta. Os serviços do Instagram podem limitar a lista ou expirar links durante a fila.
+- **Instagram** — entre em **Contas**, toque em **Concluir** e cole o link do perfil. Selecione as mídias ou use **Baixar todos**. A importação experimental inclui carrosséis, Reels e Stories ativos disponíveis à sua conta. Os serviços do Instagram podem limitar a lista ou expirar links durante a fila.
 
 ### Spotify
 Links de faixa, álbum e playlist usam MP3. O Spotify fornece metadados para procurar uma gravação equivalente no YouTube. A correspondência pode falhar ou trazer outra versão.
 
 1. No [Spotify for Developers](https://developer.spotify.com/dashboard), cadastre um aplicativo Web API com a URI de retorno exata `http://127.0.0.1:43821/callback`.
-2. Em **Configurações → Contas**, toque em **Entrar no Spotify**, informe o **Client ID** público e toque em **Continuar no navegador**. Guarde o segredo do aplicativo fora do celular.
+2. Em **Contas**, toque em **Entrar no Spotify**, informe o **Client ID** público e toque em **Continuar no navegador**. Guarde o segredo do aplicativo fora do celular.
 3. Autorize a leitura no navegador e volte ao app. Toque em **Baixar músicas curtidas** ou cole o link de uma playlist na tela inicial.
 
 A sessão fica em memória. Faça login novamente quando expirar. A consulta percorre as páginas liberadas pela API, que pode restringir playlists de terceiros, mesmo quando elas aparecem no aplicativo Spotify. Faixas locais, podcasts e itens indisponíveis ficam de fora. Sem login, a página pública pode trazer apenas parte da lista.
 
 ### Arquivos repetidos
 - O banco SQLite privado `downloads.db` registra origem, caminho e tamanho dos MP3 concluídos nesta versão. Não há varredura retroativa. A mesma gravação com IDs de plataformas diferentes pode aparecer duas vezes.
-- Nas listas, o app pula a faixa se o arquivo registrado ainda existir com o mesmo tamanho. Desative essa preferência em **Formato** se quiser baixar outra cópia.
+- Nas listas, o app pula a faixa se o arquivo registrado ainda existir com o mesmo tamanho.
 - Uma faixa avulsa substitui o MP3 depois da conclusão. Vídeos repetidos recebem um sufixo numérico.
 
 ### Pastas

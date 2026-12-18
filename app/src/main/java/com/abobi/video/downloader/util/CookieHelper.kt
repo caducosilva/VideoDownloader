@@ -51,6 +51,7 @@ object CookieHelper {
         "Google/YouTube" to ("https://www.youtube.com" to "SAPISID"),
         "Instagram" to ("https://www.instagram.com" to "sessionid"),
         "Facebook" to ("https://www.facebook.com" to "c_user"),
+        "Deezer" to ("https://www.deezer.com" to "arl"),
         "TikTok" to ("https://www.tiktok.com" to "sessionid"),
     )
 

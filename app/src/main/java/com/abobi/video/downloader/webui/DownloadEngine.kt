@@ -8,7 +8,6 @@ import android.util.Log
 import com.abobi.video.downloader.App
 import com.abobi.video.downloader.util.CookieHelper
 import com.abobi.video.downloader.util.DownloadUtil
-import com.abobi.video.downloader.util.FileUtil
 import com.abobi.video.downloader.util.FileUtil.getCookiesFile
 import com.abobi.video.downloader.util.PlaylistResult
 import com.abobi.video.downloader.util.SpotifyResolver
@@ -64,7 +63,6 @@ class DownloadEngine(private val context: Context) {
         var thumbnail: String? = null,
         var size: String = "",
         var mode: String = "video",
-        var formatId: String? = null,
         var playlistTitle: String? = null,
         var album: String? = null,
         var status: String = "queued",
@@ -82,43 +80,14 @@ class DownloadEngine(private val context: Context) {
     }
 
     // ------------------------------------------------------------------ ajustes
-    private val padroes = mapOf(
-        "mode" to "video", "videoRes" to "1080", "videoFmt" to "mp4",
-        "audioFmt" to "mp3", "audioBitrate" to "320",
-        "embedThumb" to "true", "embedMetadata" to "true", "embedSubs" to "false",
-        "sponsorblock" to "false", "preferCompat" to "true", "maxFps30" to "true",
-        "skipDuplicates" to "true", "subfolderByPlaylist" to "false",
-        "useCookies" to "true", "speedLimit" to "0", "cookiesFromBrowser" to "",
-    )
+    private fun mode() = if (prefs.getString("mode", "video") == "audio") "audio" else "video"
 
-    private fun get(chave: String): String = prefs.getString(chave, padroes[chave]) ?: ""
-    private fun bool(chave: String): Boolean = get(chave) == "true"
+    private fun settingsJson() = JSONObject().put("mode", mode())
 
-    private fun settingsJson(): JSONObject {
-        val o = JSONObject()
-        padroes.keys.forEach { k ->
-            val v = get(k)
-            when {
-                v == "true" || v == "false" -> o.put(k, v == "true")
-                k == "speedLimit" -> o.put(k, v.toIntOrNull() ?: 0)
-                else -> o.put(k, v)
-            }
-        }
-        o.put("dirAudio", App.audioDownloadDir)
-        o.put("dirVideo", App.videoDownloadDir)
-        return o
-    }
-
-    fun updateSettings(dados: JSONObject): JSONObject {
-        val editor = prefs.edit()
-        dados.keys().forEach { k ->
-            if (padroes.containsKey(k)) {
-                var v = dados.get(k).toString()
-                if (k == "videoRes") v = minOf(v.toIntOrNull() ?: 1080, 1080).toString()
-                editor.putString(k, v)
-            }
-        }
-        editor.apply()
+    fun updateMode(data: JSONObject): JSONObject {
+        val value = data.getString("mode")
+        require(value == "audio" || value == "video")
+        prefs.edit().putString("mode", value).apply()
         return JSONObject().put("settings", settingsJson())
     }
 
@@ -151,13 +120,38 @@ class DownloadEngine(private val context: Context) {
     }
 
     // ------------------------------------------------------------------ informacoes do link
+    private fun mp3Key(url: String) =
+        YoutubeUrlHelper.extractVideoId(url)?.let { "youtube:$it" } ?: url
+
     fun info(url: String): JSONObject {
+        val result = runCatching { resolveLink(url) }.getOrElse { return JSONObject().put("error", downloadError(it)) }
+        val playlist = result.optJSONObject("playlist") ?: return result
+        val source = result.optString("source")
+        if (source == "instagram" || (source != "spotify" && mode() != "audio")) return result
+        val entries = playlist.getJSONArray("entries")
+        val seen = mutableSetOf<String>()
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            val link = entry.optString("url")
+            val key = mp3Key(link)
+            val status = when {
+                link.isBlank() -> "unavailable"
+                library.existing(key) != null -> "saved"
+                !seen.add(key) -> "duplicate"
+                else -> "missing"
+            }
+            entry.put("mp3Status", status)
+        }
+        playlist.put("audio", true)
+        return result
+    }
+
+    private fun resolveLink(url: String): JSONObject {
         if (url.isBlank()) return JSONObject().put("error", "link vazio")
 
         if (SpotifyResolver.isSpotifyUrl(url)) return infoSpotify(url)
 
         UrlLinkDetector.instagramUsername(url)?.let { user ->
-            check(bool("useCookies")) { "Ative o login nos downloads em Contas." }
             val profile = InstagramProfile.read(user)
             instagram.clear()
             val entries = JSONArray()
@@ -171,12 +165,8 @@ class DownloadEngine(private val context: Context) {
         }
         val temLista = url.contains("list=")
         return runCatching {
-            val pure = url.contains("/playlist") && temLista
-            val out = if (pure) JSONObject() else {
-                val videoInfo = DownloadUtil.fetchVideoInfoFromUrl(url = url).getOrThrow()
-                JSONObject().put("kind", "video").put("video", videoJson(videoInfo))
-                    .put("formats", formatosJson(videoInfo))
-            }
+            val pure = temLista && (url.contains("/playlist") || mode() == "audio")
+            val out = JSONObject()
             if (temLista || url.contains("/playlist")) {
                 runCatching {
                     val playlist = DownloadUtil.getPlaylistOrVideoInfo(url).getOrThrow()
@@ -206,8 +196,13 @@ class DownloadEngine(private val context: Context) {
                 }.onFailure { out.put("playlistError", it.message ?: "playlist indisponivel") }
             }
             if (pure) error(out.optString("playlistError", "Lista vazia ou privada. Confira o login do YouTube."))
-            out
-        }.getOrElse { JSONObject().put("error", it.message ?: "nao consegui ler o link") }
+            val video = DownloadUtil.fetchVideoInfoFromUrl(url = url)
+            if (video.isFailure && out.has("playlist")) {
+                return out.put("kind", "collection")
+            }
+            out.put("kind", if (out.has("playlist")) "both" else "video")
+                .put("video", videoJson(video.getOrThrow()))
+        }.getOrElse { JSONObject().put("error", downloadError(it)) }
     }
 
     private fun collection(title: String, entries: JSONArray, source: String): JSONObject =
@@ -234,7 +229,6 @@ class DownloadEngine(private val context: Context) {
         check(entries.length() > 0) { "O Spotify não informou os IDs das faixas." }
         if (kind == "track") return JSONObject().put("source", "spotify").put("kind", "video")
             .put("video", entries.getJSONObject(0))
-            .put("formats", JSONObject().put("video", JSONArray()).put("audio", JSONArray()))
         val title = when (kind) {
             "collection" -> "Músicas curtidas"
             "album" -> list.first().album.ifBlank { "Álbum Spotify" }
@@ -252,33 +246,10 @@ class DownloadEngine(private val context: Context) {
         .put("thumbnail", v.thumbnail ?: JSONObject.NULL)
         .put("size", "").put("views", JSONObject.NULL)
 
-    private fun formatosJson(v: VideoInfo): JSONObject {
-        val video = JSONArray()
-        val audio = JSONArray()
-        v.formats?.forEach { f ->
-            val linha = JSONObject()
-                .put("id", f.formatId ?: "")
-                .put("ext", f.ext ?: "")
-                .put("size", "")
-            if (f.vcodec != null && f.vcodec != "none") {
-                val altura = (f.height ?: 0.0).toInt()
-                if (altura in 1..1080) {
-                    video.put(
-                        linha.put("res", "${altura}p" + if ((f.fps ?: 0.0) > 31) "60" else "")
-                            .put("codec", f.vcodec ?: "")
-                    )
-                }
-            } else if (f.acodec != null && f.acodec != "none") {
-                audio.put(linha.put("res", "${f.ext} ${f.formatNote ?: ""}").put("codec", f.acodec ?: ""))
-            }
-        }
-        return JSONObject().put("video", video).put("audio", audio)
-    }
-
     // ------------------------------------------------------------------ fila
     private val queuedMedia = ConcurrentHashMap<String, InstagramProfile.Media>()
 
-    fun enqueue(entradas: JSONArray, modo: String?, tituloPlaylist: String?, formatId: String?): Int {
+    fun enqueue(entradas: JSONArray, modo: String?, tituloPlaylist: String?): Int {
         var quantos = 0
         synchronized(fila) {
             for (i in 0 until entradas.length()) {
@@ -296,9 +267,8 @@ class DownloadEngine(private val context: Context) {
                         mode = when {
                             media != null -> "video"
                             SpotifyResolver.isSpotifyUrl(url) -> "audio"
-                            else -> modo ?: get("mode")
+                            else -> modo ?: mode()
                         },
-                        formatId = formatId,
                         playlistTitle = tituloPlaylist,
                         album = e.optString("album").ifBlank { null },
                     )
@@ -372,10 +342,10 @@ class DownloadEngine(private val context: Context) {
                 return@runCatching
             }
             val key = if (item.mode == "audio") {
-                YoutubeUrlHelper.extractVideoId(item.url)?.let { "youtube:$it" } ?: item.url
+                mp3Key(item.url)
             } else null
             val existing = key?.let(library::existing)
-            if (item.playlistTitle != null && existing != null && bool("skipDuplicates")) {
+            if (item.playlistTitle != null && existing != null) {
                 item.file = existing.path
                 item.progress = 100.0
                 item.status = "skipped"
@@ -383,45 +353,55 @@ class DownloadEngine(private val context: Context) {
                 log(item.id, item.text)
                 return@runCatching
             }
-            var trilhaSpotify: SpotifyResolver.Track? = null
-            if (SpotifyResolver.isSpotifyUrl(item.url)) {
+            App.awaitInitialization()
+            val spotifyTrack = if (SpotifyResolver.isSpotifyUrl(item.url)) {
                 item.text = "Procurando no YouTube..."
-                val faixa = tracks[item.url] ?: SpotifyResolver.fetchTracks(item.url).singleOrNull()
-                    ?: throw IllegalStateException("link do Spotify sem faixa")
-                val alvo = SpotifyResolver.findOnYouTube(faixa)
-                    ?: throw IllegalStateException("nao achei essa faixa no YouTube")
-                item.album?.let { trilhaSpotify = faixa.copy(album = it) }
-                trilhaSpotify = trilhaSpotify ?: faixa
-                item.url = alvo
-                item.mode = "audio"
-                item.title = faixa.displayName
-                log(item.id, "[spotify] ${faixa.displayName} -> $alvo")
-            }
-
-            val preferencias = preferencias(item).copy(
-                queueItem = true, singleItem = item.playlistTitle == null,
-                previousMp3 = existing?.path, spotify = trilhaSpotify,
-                embedMetadata = trilhaSpotify != null || bool("embedMetadata")
+                tracks[item.url] ?: SpotifyResolver.fetchTracks(item.url).singleOrNull()
+                    ?: error("Link do Spotify sem faixa.")
+            } else null
+            val candidates = spotifyTrack?.let(SpotifyResolver::findCandidates) ?: listOf(item.url)
+            check(candidates.isNotEmpty()) { "Não encontrei uma gravação correspondente no YouTube." }
+            val preferences = preferencias(item).copy(
+                queueItem = true,
+                singleItem = item.playlistTitle == null,
+                previousMp3 = existing?.path,
+                spotify = spotifyTrack,
+                embedMetadata = true,
             )
-            val info = DownloadUtil.fetchVideoInfoFromUrl(
-                url = item.url, preferences = preferencias
-            ).getOrThrow()
-            item.title = if (trilhaSpotify != null) item.title else info.title
-            item.uploader = info.uploader ?: ""
-            item.thumbnail = info.thumbnail
-            item.duration = tempo((info.duration ?: 0.0).toInt())
-            item.status = "downloading"
 
-            val paths = DownloadUtil.downloadVideo(
-                videoInfo = info,
-                taskId = item.id,
-                downloadPreferences = preferencias,
-            ) { progresso, _, linha ->
-                item.progress = progresso.toDouble().coerceIn(0.0, 100.0)
-                item.text = linha.take(120)
-                if (linha.isNotBlank()) log(item.id, linha.take(200))
-                if (progresso >= 100f) item.status = "processing"
-            }.getOrThrow()
+            var downloaded: List<String>? = null
+            var failure: Exception? = null
+            for (url in candidates) {
+                if (cancelado.get()) break
+                try {
+                    if (spotifyTrack != null) log(item.id, "[Spotify] ${spotifyTrack.displayName} → $url")
+                    val info = DownloadUtil.fetchVideoInfoFromUrl(url, preferences = preferences).getOrThrow()
+                    if (cancelado.get()) break
+                    item.title = spotifyTrack?.displayName ?: info.title
+                    item.uploader = info.uploader.orEmpty()
+                    item.thumbnail = info.thumbnail
+                    item.duration = tempo((info.duration ?: 0.0).toInt())
+                    item.status = "downloading"
+                    item.progress = 0.0
+                    downloaded = DownloadUtil.downloadVideo(
+                        videoInfo = info,
+                        taskId = item.id,
+                        downloadPreferences = preferences,
+                    ) { progress, _, line ->
+                        item.progress = progress.toDouble().coerceIn(0.0, 100.0)
+                        item.text = line.take(120)
+                        if (line.isNotBlank()) log(item.id, line.take(200))
+                        if (progress >= 100f) item.status = "processing"
+                    }.getOrThrow()
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                    log(item.id, downloadError(e))
+                }
+            }
+            val paths = downloaded ?: throw (failure ?: IllegalStateException("Download cancelado"))
 
             item.file = paths.firstOrNull()
             if (key != null) paths.firstOrNull { it.endsWith(".mp3", true) }?.let {
@@ -434,7 +414,7 @@ class DownloadEngine(private val context: Context) {
         }.onFailure { erro ->
             val foiCancelado = cancelado.get()
             item.status = if (foiCancelado) "cancelled" else "error"
-            item.text = if (foiCancelado) "Cancelado" else (erro.message ?: "falhou").take(300)
+            item.text = if (foiCancelado) "Cancelado" else downloadError(erro)
             log(item.id, "[erro] ${item.text}")
         }
 
@@ -445,13 +425,23 @@ class DownloadEngine(private val context: Context) {
         mutex.withLock { atual = null }
     }
 
+    private fun downloadError(error: Throwable): String {
+        val lines = error.message.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        return (lines.lastOrNull { it.startsWith("ERROR:", true) }
+            ?: lines.lastOrNull { !it.startsWith("WARNING:", true) }
+            ?: lines.lastOrNull()
+            ?: "Falha no download.").take(300)
+    }
+
     private fun preferencias(item: Item): DownloadUtil.DownloadPreferences =
         DownloadUtil.DownloadPreferences(
             extractAudio = item.mode == "audio",
             downloadPlaylist = false,
-            sponsorBlock = bool("sponsorblock"),
-            cookies = bool("useCookies") && CookieHelper.cookiesFileAvailable(),
-            maxDownloadRate = get("speedLimit").takeIf { it != "0" } ?: "",
+            sponsorBlock = true,
+            sponsorBlockCategory = "sponsor,selfpromo,intro",
+            aria2c = false,
+            cookies = CookieHelper.cookiesFileAvailable(),
+            rateLimit = false, maxDownloadRate = "", formatSorting = false, formatIdString = "",
         )
 
     /** Baixa a versao mais nova do yt-dlp: o YouTube muda o player e a versao velha para de achar formato. */
@@ -482,22 +472,12 @@ class DownloadEngine(private val context: Context) {
             .apply { salvo.exceptionOrNull()?.let { put("error", it.message) } }
     }
 
-    /** cookies.txt (Netscape) colado pelo usuario. */
-    fun importCookies(texto: String): JSONObject {
-        if (!texto.contains("\t")) return loginStatus().put("error", "formato invalido (esperado Netscape cookies.txt)")
-        FileUtil.writeContentToFile(texto, context.getCookiesFile())
-        return loginStatus().put("logged", true).put("imported", true)
-    }
-
     fun logout(): JSONObject {
         runCatching { context.getCookiesFile().delete() }
         runCatching { CookieHelper.getCookiesDirectory().deleteRecursively() }
         CookieManager.getInstance().run { removeAllCookies(null); flush() }
         return JSONObject().put("ok", true)
     }
-
-    fun myPlaylists(): JSONObject = JSONObject()
-        .put("error", "no Android use o link da playlist direto no campo de link")
 
     // ------------------------------------------------------------------ util
     private fun tempo(segundos: Int): String {

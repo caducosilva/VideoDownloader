@@ -808,6 +808,7 @@ object DownloadUtil {
             fun buildDownloadRequest(
                 effectiveUrl: String,
                 strategy: DownloadFallback.Strategy,
+                useSponsorBlock: Boolean = sponsorBlock,
             ): YoutubeDLRequest = YoutubeDLRequest(effectiveUrl).apply {
                 addOption("--no-mtime")
                 if (proxy) {
@@ -843,10 +844,10 @@ object DownloadUtil {
                 } else {
                     addOptionsForVideoDownloads(
                         downloadPreferences,
-                        skipFormatSorter = strategy.skipFormatSorter,
+                        skipFormatSorter = strategy.skipFormatSorter && !queueItem,
                     )
                 }
-                if (sponsorBlock) {
+                if (useSponsorBlock && DownloadFallback.detectPlatform(effectiveUrl) == DownloadFallback.Platform.YOUTUBE) {
                     addOption("--sponsorblock-remove", sponsorBlockCategory)
                 }
                 if (createThumbnail) {
@@ -889,15 +890,26 @@ object DownloadUtil {
                 platform, DownloadFallback.Phase.DOWNLOAD, downloadPreferences, url,
             )
 
-            val ytdlpResult = executeDownloadWithAria2cFallback(
+            var ytdlpResult = executeDownloadWithAria2cFallback(
                 url = url,
                 platform = platform,
                 downloadPreferences = downloadPreferences,
                 strategies = strategies,
-                buildRequest = ::buildDownloadRequest,
+                buildRequest = { target, strategy -> buildDownloadRequest(target, strategy) },
                 processId = taskId,
                 progressCallback = progressCallback,
             )
+            if (sponsorBlock && ytdlpResult.exceptionOrNull()?.message?.contains("SponsorBlock API", true) == true) {
+                ytdlpResult = executeDownloadWithAria2cFallback(
+                    url = url,
+                    platform = platform,
+                    downloadPreferences = downloadPreferences,
+                    strategies = strategies,
+                    buildRequest = { target, strategy -> buildDownloadRequest(target, strategy, false) },
+                    processId = taskId,
+                    progressCallback = progressCallback,
+                )
+            }
             if (ytdlpResult.isFailure && (platform == DownloadFallback.Platform.INSTAGRAM || platform == DownloadFallback.Platform.TIKTOK)) {
                 Log.w(
                     TAG,

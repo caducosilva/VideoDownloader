@@ -327,50 +327,13 @@ html[data-theme="light"] .kbd{background:#eceff5;border-color:#dadfe8}
   <div class="device-label">VideoDownloader &mdash; prototipo navegavel (Galaxy S25 Ultra, 412 x 892)</div>
 </div>
 
-<div class="panel">
-  <h2>Painel de controle</h2>
-  <div class="sub">Interface real ligada no yt-dlp que roda no seu PC. O que voce baixar aqui vai para as pastas de verdade.</div>
-
-  <div id="srvStatus" class="srv off"><b>conectando...</b></div>
-
-  <h3>Tema</h3>
-  <div class="row">
-    <button class="pbtn" data-theme-btn="dark">Escuro</button>
-    <button class="pbtn" data-theme-btn="light">Claro</button>
-  </div>
-
-  <h3>Ir para tela</h3>
-  <div class="row" id="navRow"></div>
-
-  <h3>Acoes rapidas</h3>
-  <div class="row">
-    <button class="pbtn" id="actOpenMp3">Abrir pasta MP3</button>
-    <button class="pbtn" id="actOpenMp4">Abrir pasta MP4</button>
-  </div>
-  <div class="row">
-    <button class="pbtn" id="actCancel">Cancelar download</button>
-    <button class="pbtn" id="actClearQueue">Limpar fila</button>
-  </div>
-
-  <h3>Anotacoes: o que voce quer no app</h3>
-  <textarea id="notes" placeholder="Escreva aqui tudo que voce quer adicionar. Fica salvo no navegador."></textarea>
-  <div class="note">Salvo automaticamente no navegador.</div>
-
-  <h3>Atalhos</h3>
-  <div class="note">
-    <span class="kbd">Enter</span> no campo de link ja inicia<br>
-    <span class="kbd">Esc</span> fecha dialogo / volta uma tela
-  </div>
 </div>
-</div>
-
 <script>
 /* ============================================================================
    VideoDownloader - prototipo LIGADO NO YT-DLP REAL
    Toda a informacao vem do backend (server.py). Nada aqui e simulado.
    ============================================================================ */
 const API = '';                       // mesma origem (http://127.0.0.1:8765)
-const LS = 'ytdl-proto-v2';
 
 const state = {
   stack: ['home'],
@@ -380,17 +343,9 @@ const state = {
   busyInfo: false,
   lastError: null,
   playlist: null,       // {title, entries, sel:Set}
-  formats: null,        // {title, url, video:[], audio:[]}
   openTaskId: null,
   openTaskLog: [],
-  localPrefs: Object.assign(
-    { theme:'dark', notification:true, downloadPlaylist:true, selectFormatBefore:false,
-      autoUpdateYtdlp:true, updateChannel:'stable', aria2:false, wifiOnly:true,
-      dynamicColor:true, darkTheme:'dark' },
-    JSON.parse(localStorage.getItem(LS+':local')||'{}')
-  ),
 };
-function saveLocal(){ localStorage.setItem(LS+':local', JSON.stringify(state.localPrefs)); }
 function cfg(){ return (state.srv && state.srv.settings) || {}; }
 
 /* ---------------------------------------------------------------- rede */
@@ -405,7 +360,7 @@ async function api(path, opts){
 }
 async function post(path, body){ return api(path, {method:'POST', body: JSON.stringify(body||{})}); }
 async function setCfg(patch){
-  const r = await post('/api/settings', patch);
+  const r = await post('/api/mode', patch);
   if(state.srv) state.srv.settings = r.settings;
   return r.settings;
 }
@@ -414,7 +369,6 @@ async function setCfg(patch){
    ICONES
    ============================================================================ */
 const P = {
-  settings:'<path d="M 21.42 10.17 L 21.42 13.83 L 19.00 13.68 L 18.14 15.76 L 19.96 17.37 L 17.37 19.96 L 15.76 18.14 L 13.68 19.00 L 13.83 21.42 L 10.17 21.42 L 10.32 19.00 L 8.24 18.14 L 6.63 19.96 L 4.04 17.37 L 5.86 15.76 L 5.00 13.68 L 2.58 13.83 L 2.58 10.17 L 5.00 10.32 L 5.86 8.24 L 4.04 6.63 L 6.63 4.04 L 8.24 5.86 L 10.32 5.00 L 10.17 2.58 L 13.83 2.58 L 13.68 5.00 L 15.76 5.86 L 17.37 4.04 L 19.96 6.63 L 18.14 8.24 L 19.00 10.32 Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.3"/>',
   paste:'<rect x="5" y="4" width="14" height="17" rx="2.4"/><path d="M9 4.2A1.6 1.6 0 0 1 10.6 2.6h2.8A1.6 1.6 0 0 1 15 4.2v1.2H9z"/><path d="M8.6 11h6.8M8.6 15h4.4"/>',
   download:'<path d="M12 3.4v12"/><path d="m7.6 11 4.4 4.4 4.4-4.4"/><path d="M4.4 19.6h15.2"/>',
   back:'<path d="M19 12H5"/><path d="m11 18-6-6 6-6"/>',
@@ -505,7 +459,7 @@ SCREENS.home = () => {
   const qn = (state.srv&&state.srv.queue.length)||0;
   return `
   <div class="topbar">
-    <button class="icon-btn" id="btnSettings" title="Configuracoes">${ic('settings')}</button>
+    <button class="btn tonal" id="btnAccounts" style="display:flex;align-items:center;gap:7px;padding:9px 14px">${ic('user')} Contas</button>
     <div style="flex:1"></div>
     <button class="icon-btn" id="btnTasks" title="Downloads e log">${ic('terminal')}</button>
     <button class="icon-btn" id="btnQueue" title="Lista de espera" style="position:relative">
@@ -560,7 +514,10 @@ function syncSource(el){
 }
 WIRE.home = (el) => {
   syncSource(el);
-  el.querySelector('#btnSettings').onclick = ()=>go('settings');
+  el.querySelector('#btnAccounts').onclick = async()=>{
+    await Promise.all([loadAuth(),loadSpotify()]);
+    if(current()==='home') go('account');
+  };
   el.querySelector('#btnTasks').onclick = ()=>go('tasks',{up:true});
   el.querySelector('#btnQueue').onclick = ()=>go('queue',{up:true});
   el.querySelector('#segVideo').onclick = ()=>switchMode('video');
@@ -827,29 +784,65 @@ async function startFromInput(){
   catch(e){ state.busyInfo=false; state.lastError='Backend nao respondeu: '+e.message; syncHome(); return; }
   state.busyInfo = false;
   if(url!==state.url.trim()){ syncHome(); return; }
+  syncHome();
   if(info.error){ state.lastError = info.error; syncHome(); return; }
 
+  if(info.playlist?.audio){
+    await showMusicList(info);
+    return;
+  }
   if(info.kind==='collection'){
     openPlaylistChoice(info);
     return;
   }
-  state.formats = {title: info.video.title, url, video: info.formats.video, audio: info.formats.audio};
 
-  if(info.kind==='both' && info.playlist && state.localPrefs.downloadPlaylist){
+  if(info.kind==='both' && info.playlist){
     openPlaylistChoice(info);
     return;
   }
   if(info.source==='spotify'){
     toast('Spotify e protegido: o audio vem da faixa equivalente no YouTube, com as tags do Spotify');
   }
-  if(state.localPrefs.selectFormatBefore && info.source!=='spotify'){ go('formats',{up:true}); return; }
-  await enqueue([info.video], null, null, info.source==='spotify');
+  await enqueue([info.video], null, info.source==='spotify');
 }
 
-async function enqueue(entries, playlistTitle, formatId, forceAudio){
+const musicLabels={saved:'Já baixada',missing:'Pendente',duplicate:'Repetida na lista',unavailable:'Indisponível'};
+function missingSongs(pl){return pl.entries.filter(e=>e.mp3Status==='missing');}
+async function showMusicList(info){
+  const pl=info.playlist;
+  const missing=missingSongs(pl);
+  state.musicList={...pl,warning:info.warning,queued:false};
+  go('musicList');
+  if(!missing.length) return;
+  try{
+    const r=await enqueue(missing,pl.title||'Playlist',true);
+    if(!r.error) state.musicList.queued=true;
+  }catch(e){ toast('Não foi possível adicionar as músicas à fila.'); }
+  if(current()==='musicList') paint('anim-in');
+}
+SCREENS.musicList=()=>{
+  const pl=state.musicList, saved=pl.entries.filter(e=>e.mp3Status==='saved').length;
+  const pending=missingSongs(pl).length;
+  return `${bar('Playlist MP3')}
+    <div style="padding:10px 20px 16px">
+      <b>${esc(pl.title)}</b>
+      <p class="hint">${pl.entries.length} na lista · ${saved} já baixadas · ${pending} ${pl.queued?'enviadas à fila':'pendentes'}</p>
+      ${pl.warning?'<p class="hint">'+esc(pl.warning)+'</p>':''}
+      <button class="btn tonal" id="musicQueue">Ver fila</button>
+    </div>
+    <div class="page-scroll">${pl.entries.map(e=>`
+      <div class="track"><div class="ti"><b>${esc(e.title)}</b><span>${e.mp3Status==='missing' && pl.queued?'Enviada à fila':musicLabels[e.mp3Status]}</span></div></div>`).join('')}
+    </div>`;
+};
+WIRE.musicList=el=>{
+  wireCommon(el);
+  el.querySelector('#musicQueue').onclick=()=>go('queue');
+};
+
+async function enqueue(entries, playlistTitle, forceAudio){
   const r = await post('/api/queue/add', {
     entries: entries.map(e=>({url:e.url, title:e.title, uploader:e.uploader, duration:e.duration, thumbnail:e.thumbnail, size:e.size, album:e.album})),
-    mode: forceAudio ? 'audio' : cfg().mode, playlistTitle, formatId, start:true
+    mode: forceAudio ? 'audio' : cfg().mode, playlistTitle, start:true
   });
   if(r.error){ toast(r.error); return r; }
   await refresh();
@@ -874,7 +867,7 @@ function openPlaylistChoice(info){
   if(one) one.onclick = ()=>{ closeScrim(); enqueue([info.video]); };
   d.querySelector('[data-all]').onclick = async()=>{
     closeScrim();
-    await enqueue(pl.entries, pl.title, null, info.source==='spotify');
+    await enqueue(pl.entries, pl.title, info.source==='spotify');
   };
   d.querySelector('[data-some]').onclick = ()=>{
     closeScrim();
@@ -994,7 +987,8 @@ function openAddUrl(){
         const info=await api('/api/info?url='+encodeURIComponent(u));
         if(info.error){ toast(info.error); continue; }
         const pl=info.playlist;
-        await enqueue(pl?pl.entries:[info.video],pl?pl.title:null,null,info.source==='spotify');
+        const items=pl?.audio?missingSongs(pl):pl?pl.entries:[info.video];
+        if(items.length) await enqueue(items,pl?pl.title:null,!!pl?.audio||info.source==='spotify');
       }else await enqueue([{url:u}]);
     }
     await refresh(); paint('anim-in');
@@ -1046,45 +1040,12 @@ WIRE.playlist = (el)=>{
   if(b) b.onclick = async()=>{
     const items = [...state.playlist.sel].sort((a,b)=>a-b).map(i=>state.playlist.entries[i]);
     state.stack=['home']; paint('anim-in');
-    await enqueue(items, state.playlist.title, null, /open\.spotify\.com/.test(items[0] && items[0].url || ''));
+    await enqueue(items, state.playlist.title, /open\.spotify\.com/.test(items[0] && items[0].url || ''));
   };
 };
 
 /* ============================================================================
    FORMATOS REAIS
-   ============================================================================ */
-SCREENS.formats = () => {
-  const f = state.formats||{video:[],audio:[]};
-  return `
-  ${bar('Selecionar formato')}
-  <div class="page-scroll">
-    <div style="padding:0 24px 6px" class="hint">${esc(f.title||'')}</div>
-    <div class="subtitle">Video</div>
-    ${f.video.map(x=>fmtRow(x,'movie')).join('')||'<div class="hint" style="padding:0 24px">nenhum</div>'}
-    <div class="subtitle">Somente audio</div>
-    ${f.audio.map(x=>fmtRow(x,'music')).join('')||'<div class="hint" style="padding:0 24px">nenhum</div>'}
-    <div style="height:24px"></div>
-  </div>`;
-};
-function fmtRow(f,icon){
-  return `<button class="pref" data-fmt="${esc(f.id)}">
-    <span class="ic-wrap">${ic(icon)}</span>
-    <span class="txt"><span class="t">${esc(f.res)}</span>
-    <span class="d">${esc(f.ext)} &middot; ${esc(f.codec)}${f.size?' &middot; '+esc(f.size):''} &middot; itag ${esc(f.id)}</span></span>
-  </button>`;
-}
-WIRE.formats = (el)=>{
-  wireCommon(el);
-  el.querySelectorAll('[data-fmt]').forEach(b=> b.onclick = async()=>{
-    const f = state.formats;
-    state.stack=['home']; paint('anim-in');
-    await post('/api/queue/add', {entries:[{url:f.url, title:f.title}], mode:cfg().mode, formatId:b.dataset.fmt, start:true});
-    await refresh(); toast('Baixando no formato '+b.dataset.fmt);
-  });
-};
-
-/* ============================================================================
-   DOWNLOADS (HISTORICO) E LOG
    ============================================================================ */
 SCREENS.tasks = () => {
   const h = (state.srv&&state.srv.history)||[];
@@ -1140,9 +1101,7 @@ WIRE.log = wireCommon;
    CONTA GOOGLE (login por cookies)
    ============================================================================ */
 state.auth = {logged:false, reason:'', liked:0, windowOpen:false, hasFile:false, busy:false};
-state.mylists = null;
 state.sp = {logged:false, user:'', reason:''};
-state.splists = null;
 
 async function loadSpotify(){
   try{ state.sp = Object.assign(state.sp, await api('/api/spotify/status')); }
@@ -1204,18 +1163,13 @@ SCREENS.account = () => {
         <button class="btn" data-login="google">${ic('open')} Entrar na conta Google / YouTube</button>
         <button class="btn tonal" data-login="instagram">${ic('open')} Entrar no Instagram</button>
         <button class="btn tonal" data-login="facebook">${ic('open')} Entrar no Facebook</button>
+        <button class="btn tonal" data-login="deezer">${ic('open')} Entrar no Deezer</button>
         <button class="btn tonal" data-login="tiktok">${ic('open')} Entrar no TikTok</button>
         <button class="btn text" id="btnSaveLogin">${ic('check')} Atualizar status do login</button>
-        ${a.logged?`<button class="btn tonal" id="btnMyLists">${ic('list')} Minhas playlists (inclusive privadas)</button>`:''}
-        <button class="btn text" id="btnImport">Importar cookies.txt manualmente</button>
-        ${a.hasFile?`<button class="btn text" id="btnLogout" style="color:var(--error)">Sair e apagar cookies</button>`:''}
+        ${a.hasFile?`<button class="btn text" id="btnLogout" style="color:var(--error)">Desconectar contas do navegador</button>`:''}
       </div>
     </div>
 
-    <div class="divider"></div>
-    ${swSrv('useCookies','Usar login nos downloads','Manda os cookies salvos para o yt-dlp em todo download')}
-
-    <div class="divider"></div>
     <div style="height:24px"></div>
   </div>`;
 };
@@ -1232,28 +1186,6 @@ WIRE.account = (el)=>{
     Object.assign(state.auth, r);
     paint('anim-in');
     toast((r.sites&&r.sites.length) ? `Login salvo: ${r.sites.join(', ')}` : 'Nenhuma conta conectada: '+esc((r.error||r.reason||'').slice(0,60)));
-  };
-  const ml = el.querySelector('#btnMyLists');
-  if(ml) ml.onclick = async()=>{
-    toast('Buscando suas playlists...');
-    const r = await api('/api/mylists');
-    if(r.error){ toast('Erro: '+r.error.slice(0,60)); return; }
-    state.mylists = r.playlists;
-    go('mylists',{up:true});
-  };
-  el.querySelector('#btnImport').onclick = ()=>{
-    const d = scrim(`<div class="dialog" style="width:330px"><h3>Importar cookies.txt</h3>
-      <p>Cole o conteudo de um cookies.txt exportado do navegador (formato Netscape).</p>
-      <textarea id="ck" placeholder="# Netscape HTTP Cookie File"></textarea>
-      <div class="actions"><button class="btn text" data-close>Cancelar</button><button class="btn" data-ok>Importar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelector('[data-ok]').onclick = async()=>{
-      const t = d.querySelector('#ck').value; closeScrim();
-      const r = await post('/api/login/import',{text:t});
-      Object.assign(state.auth, r); paint('anim-in');
-      toast(r.logged ? 'Login importado com sucesso' : 'Nao autenticou: '+esc((r.error||r.reason||'').slice(0,60)));
-    };
-    setTimeout(()=>d.querySelector('#ck').focus(),60);
   };
   const login=el.querySelector('#spLogin');
   if(login){
@@ -1303,299 +1235,16 @@ WIRE.account = (el)=>{
   };
 };
 
-SCREENS.splists = () => {
-  const ls = state.splists||[];
-  return `
-  ${bar('Playlists do Spotify')}
-  <div class="page-scroll">
-    <div style="padding:0 24px 10px" class="hint">${ls.length} lista(s) da conta ${esc(state.sp.user||'')}</div>
-    ${ls.map(l=>`
-      <div class="track" data-sp="${esc(l.url)}">
-        <div class="tt" style="background:#000;overflow:hidden">${l.thumbnail?`<img src="${esc(l.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:ic('music')}</div>
-        <div class="ti"><b>${esc(l.title)}</b><span>${l.count!=null? l.count+' faixas':'suas curtidas'}${l.owner?' · '+esc(l.owner):''}</span></div>
-        <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span>
-      </div>`).join('')||'<div class="hint" style="padding:40px 24px;text-align:center">nenhuma playlist</div>'}
-    <div style="height:24px"></div>
-  </div>`;
-};
-WIRE.splists = (el)=>{
-  wireCommon(el);
-  el.querySelectorAll('[data-sp]').forEach(b=> b.onclick = async()=>{
-    toast('Lendo as faixas...');
-    const info = await api('/api/info?url='+encodeURIComponent(b.dataset.sp));
-    if(info.error || !info.playlist){ toast('Erro: '+((info.error||'sem faixas')).slice(0,60)); return; }
-    state.playlist = {title: info.playlist.title, entries: info.playlist.entries, sel:new Set(info.playlist.entries.map((_,i)=>i))};
-    go('playlist',{up:true});
-  });
-};
-
-SCREENS.mylists = () => {
-  const ls = state.mylists||[];
-  return `
-  ${bar('Minhas playlists')}
-  <div class="page-scroll">
-    <div style="padding:0 24px 10px" class="hint">${ls.length} playlist(s) da sua conta</div>
-    ${ls.map(l=>`
-      <div class="track" data-pl="${esc(l.url)}">
-        <div class="tt" style="background:#000;overflow:hidden">${l.thumbnail?`<img src="${esc(l.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:ic('list')}</div>
-        <div class="ti"><b>${esc(l.title)}</b><span>${l.count? l.count+' videos':'playlist'}</span></div>
-        <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span>
-      </div>`).join('')||'<div class="hint" style="padding:40px 24px;text-align:center">nenhuma playlist encontrada</div>'}
-    <div style="height:24px"></div>
-  </div>`;
-};
-WIRE.mylists = (el)=>{
-  wireCommon(el);
-  el.querySelectorAll('[data-pl]').forEach(b=> b.onclick = async()=>{
-    toast('Lendo a playlist...');
-    const info = await api('/api/info?url='+encodeURIComponent(b.dataset.pl));
-    if(info.error || !info.playlist){ toast('Erro: '+((info.error||info.playlistError||'sem itens')).slice(0,60)); return; }
-    state.playlist = {title: info.playlist.title, entries: info.playlist.entries, sel:new Set(info.playlist.entries.map((_,i)=>i))};
-    go('playlist',{up:true});
-  });
-};
-
-/* ============================================================================
-   CONFIGURACOES
-   ============================================================================ */
-SCREENS.settings = () => `
-  ${bar('Configuracoes')}
-  <div class="page-scroll">
-    <div style="padding:8px 24px 20px"><div class="display-title" style="font-size:30px">Configuracoes</div></div>
-    ${prefRow('user','Contas','Spotify, YouTube, Instagram, Facebook e TikTok','account')}
-    ${prefRow('tune','Geral','Playlists, formato antes de baixar, SponsorBlock','general')}
-    ${prefRow('movie','Formato e qualidade','Resolucao, MP3 e metadados ID3','format')}
-    ${prefRow('folder','Pasta de download','Onde os arquivos sao salvos','directory')}
-    ${prefRow('wifi','Rede','Limite de velocidade','network')}
-    ${prefRow('palette','Aparencia','Tema e cores','appearance')}
-    ${prefRow('info','Sobre','Versao do yt-dlp e do app','about')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.settings = wireCommon;
-
-SCREENS.general = () => `
-  ${bar('Geral')}
-  <div class="page-scroll">
-    <div class="subtitle">Downloads</div>
-    ${swLocal('downloadPlaylist','Perguntar sobre playlist','Quando o link tiver lista, escolher entre video unico ou a lista')}
-    ${swLocal('selectFormatBefore','Escolher formato antes de baixar','Mostra os formatos reais que o yt-dlp encontrou')}
-    ${swSrv('sponsorblock','SponsorBlock','Remove trechos patrocinados com ffmpeg')}
-    <div class="divider"></div>
-    <div class="subtitle">Somente no Android</div>
-    ${swLocal('notification','Notificacao de download','Progresso na barra de notificacoes do celular')}
-    ${swLocal('autoUpdateYtdlp','Atualizar yt-dlp automaticamente','Verifica nova versao a cada 24 horas')}
-    ${swLocal('wifiOnly','Baixar apenas no Wi-Fi','Bloqueia downloads em rede movel')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.general = wireCommon;
-
-SCREENS.format = () => `
-  ${bar('Formato e qualidade')}
-  <div class="page-scroll">
-    <div class="subtitle">Video</div>
-    <p class="hint" style="padding:0 24px">Melhor resolução e taxa de quadros disponíveis. No YouTube, o áudio original tem preferência. Se faltar a identificação, o app procura português do Brasil.</p>
-    <div class="divider"></div>
-    <div class="subtitle">Duplicados</div>
-    ${swSrv('skipDuplicates','Pular MP3 já baixados em listas','Consulta o banco local e confere o arquivo. Uma música avulsa substitui o MP3 anterior. Vídeos sempre baixam novamente.')}
-    <div class="divider"></div>
-    <div class="subtitle">Audio</div>
-    <p class="hint" style="padding:0 24px">MP3 com taxa de bits variável na melhor qualidade do conversor.</p>
-    ${swSrv('embedThumb','Embutir capa','A miniatura vira a arte do arquivo')}
-    ${swSrv('embedMetadata','Embutir metadados','Titulo, artista e ano gravados no arquivo')}
-    ${swSrv('embedSubs','Embutir legendas','Baixa legendas pt/en quando existirem')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.format = wireCommon;
-
-SCREENS.directory = () => `
-  ${bar('Pasta de download')}
-  <div class="page-scroll">
-    <div style="padding:14px 24px 4px" class="hint">Fotos do Instagram ficam na pasta fotos, ao lado das pastas de áudio e vídeo.</div>
-    ${pathSrv('dirAudio','Audio (modo Audio)')}
-    ${pathSrv('dirVideo','Video (modo Video)')}
-    <div class="divider"></div>
-    ${swSrv('subfolderByPlaylist','Subpasta por playlist','Desligado: tudo cai direto em mp3 ou mp4, sem pasta com o nome da lista')}
-    <div style="padding:14px 24px">
-      <button class="btn tonal" id="openAudioDir">${ic('open')} Abrir pasta de audio</button>
-    </div>
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.directory = (el)=>{
-  wireCommon(el);
-  el.querySelector('#openAudioDir').onclick = ()=>localFetch('/api/open?path='+encodeURIComponent(cfg().dirAudio));
-};
-
-SCREENS.network = () => `
-  ${bar('Rede')}
-  <div class="page-scroll">
-    ${numSrv('speedLimit','Limite de velocidade','0 = sem limite (KB/s)',256)}
-    <div class="divider"></div>
-    <div class="subtitle">Autenticacao</div>
-    <div style="padding:8px 24px 0;line-height:1.5" class="hint">
-      Para videos privados, com restricao de idade ou de membros, entre na sua conta em Configuracoes &gt; Conta.
-      O login fica salvo no navegador interno do app.
-    </div>
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.network = wireCommon;
-
-SCREENS.appearance = () => `
-  ${bar('Aparencia')}
-  <div class="page-scroll">
-    ${pickLocal('darkTheme','Tema',{dark:'Escuro',light:'Claro'})}
-    ${swLocal('dynamicColor','Cores dinamicas','Material You a partir do papel de parede (Android)')}
-    <div style="padding:12px 24px">
-      <div class="hint" style="margin-bottom:8px">Paleta</div>
-      <div style="display:flex;gap:8px">
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary)"></div>
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary-container)"></div>
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--tertiary)"></div>
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--surface-container-high)"></div>
-      </div>
-    </div>
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.appearance = wireCommon;
-
-SCREENS.about = () => `
-  ${bar('Sobre')}
-  <div class="page-scroll">
-    <div style="padding:24px;text-align:center">
-      <div style="width:76px;height:76px;border-radius:22px;margin:0 auto 14px;background:linear-gradient(135deg,var(--primary),var(--tertiary));display:grid;place-items:center;color:#fff">${ic('download')}</div>
-      <div style="font-size:20px;font-weight:600">VideoDownloader</div>
-      <div class="hint" style="margin-top:4px">${esc(state.srv?.appVersion||"")} &middot; yt-dlp ${esc((state.srv&&state.srv.ytdlp)||'?')}</div>
-    </div>
-    <div style="text-align:center"><button id="releases" class="btn">Ver atualização no GitHub</button><button id="updateExtractor" class="btn tonal">Atualizar yt-dlp</button></div>
-    ${actRow('info','Licenca','GPL-3.0 - Carlos Eduardo')}
-    ${actRow('link','Repositorio','github.com/caducosilva/VideoDownloader')}
-    ${actRow('heart','Creditos','yt-dlp, ffmpeg, Material 3')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.about = (el)=>{
-  wireCommon(el);
-  el.querySelector('#releases').onclick=()=>window.AndroidBridge.openReleases();
-  const btn=el.querySelector('#updateExtractor');
-  btn.onclick=async()=>{
-    if(state.srv?.running){toast('Aguarde o fim da fila.');return;}
-    btn.disabled=true;
-    try{
-      const result=await post('/api/ytdlp/update');
-      toast(result.ok?'yt-dlp '+result.version:(result.error||'Falha ao atualizar'));
-      await refresh();
-      if(current()==='about') paint('anim-in');
-    }finally{btn.disabled=false;}
-  };
-};
-
-/* ============================================================================
-   LINHAS
-   ============================================================================ */
 function bar(title){ return `<div class="topbar"><button class="icon-btn" data-back>${ic('back')}</button><div class="title">${title}</div></div>`; }
-function prefRow(icon,title,desc,route){
-  return `<button class="pref" data-go="${route}"><span class="ic-wrap">${ic(icon)}</span>
-    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
-}
-function actRow(icon,title,desc){
-  return `<div class="pref" style="cursor:default"><span class="ic-wrap">${ic(icon)}</span>
-    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span></div>`;
-}
-function swSrv(key,title,desc){
-  const on = !!cfg()[key];
-  return `<button class="pref" data-swsrv="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span class="sw ${on?'on':''}"><i></i></span></button>`;
-}
-function swLocal(key,title,desc){
-  const on = !!state.localPrefs[key];
-  return `<button class="pref" data-swloc="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span class="sw ${on?'on':''}"><i></i></span></button>`;
-}
-function chipSrv(key,title,pairs){
-  const v = String(cfg()[key]);
-  return `<div style="padding:12px 24px"><div style="font-size:14.5px;font-weight:500;margin-bottom:8px">${title}</div>
-    <div class="chips">${pairs.map(([val,lab])=>`<button class="chip ${v===val?'sel':''}" data-chipsrv="${key}|${val}">${lab}</button>`).join('')}</div></div>`;
-}
-function numSrv(key,title,desc,step){
-  return `<div class="pref" style="cursor:default"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span style="display:flex;align-items:center;gap:6px">
-      <button class="icon-btn small" data-numsrv="${key}|${-step}">&minus;</button>
-      <span style="min-width:44px;text-align:center;font-weight:700;font-size:14px">${cfg()[key]||0}</span>
-      <button class="icon-btn small" data-numsrv="${key}|${step}">+</button>
-    </span></div>`;
-}
-function pickSrv(key,title,options){
-  return `<button class="pref" data-picksrv="${key}" data-opts='${JSON.stringify(options)}' data-title="${title}">
-    <span class="txt"><span class="t">${title}</span><span class="d">${options[cfg()[key]]||cfg()[key]||'-'}</span></span>
-    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
-}
-function pickLocal(key,title,options){
-  return `<button class="pref" data-pickloc="${key}" data-opts='${JSON.stringify(options)}' data-title="${title}">
-    <span class="txt"><span class="t">${title}</span><span class="d">${options[state.localPrefs[key]]||''}</span></span>
-    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
-}
-function pathSrv(key,title){
-  return `<button class="pref" data-pathsrv="${key}"><span class="ic-wrap">${ic('folder')}</span>
-    <span class="txt"><span class="t">${title}</span><span class="d" style="font-family:Consolas,monospace;font-size:11.5px;word-break:break-all">${esc(cfg()[key]||'')}</span></span></button>`;
-}
-
 function wireCommon(el){
-  el.querySelectorAll('[data-back]').forEach(b=> b.onclick = back);
-  el.querySelectorAll('[data-go]').forEach(b=> b.onclick = async()=>{
-    if(b.dataset.go==='account'){ await loadAuth(); await loadSpotify(); }
-    go(b.dataset.go);
-  });
-  el.querySelectorAll('[data-swsrv]').forEach(b=> b.onclick = async()=>{
-    const k=b.dataset.swsrv; await setCfg({[k]: !cfg()[k]});
-    b.querySelector('.sw').classList.toggle('on', !!cfg()[k]);
-  });
-  el.querySelectorAll('[data-swloc]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.swloc; state.localPrefs[k]=!state.localPrefs[k]; saveLocal();
-    b.querySelector('.sw').classList.toggle('on', state.localPrefs[k]);
-  });
-  el.querySelectorAll('[data-chipsrv]').forEach(b=> b.onclick = async()=>{
-    const [k,v]=b.dataset.chipsrv.split('|'); await setCfg({[k]:v}); paint('anim-in');
-  });
-  el.querySelectorAll('[data-numsrv]').forEach(b=> b.onclick = async()=>{
-    const [k,d]=b.dataset.numsrv.split('|');
-    await setCfg({[k]: Math.max(0,(cfg()[k]||0)+(+d))}); paint('anim-in');
-  });
-  el.querySelectorAll('[data-picksrv]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.picksrv, opts=JSON.parse(b.dataset.opts);
-    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
-      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${String(cfg()[k])===kk?'on':''}"></span>${vv}</div>`).join('')}
-      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = async()=>{ await setCfg({[k]:r.dataset.v}); closeScrim(); paint('anim-in'); });
-  });
-  el.querySelectorAll('[data-pickloc]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.pickloc, opts=JSON.parse(b.dataset.opts);
-    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
-      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${state.localPrefs[k]===kk?'on':''}"></span>${vv}</div>`).join('')}
-      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = ()=>{
-      state.localPrefs[k]=r.dataset.v; saveLocal(); closeScrim();
-      if(k==='darkTheme') setTheme(r.dataset.v);
-      paint('anim-in');
-    });
-  });
-  el.querySelectorAll('[data-pathsrv]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.pathsrv;
-    const d = scrim(`<div class="dialog"><h3>Pasta de destino</h3>
-      <div class="tf" style="margin-top:4px"><input id="pv" value="${esc(cfg()[k])}"><label>Caminho</label></div>
-      <div class="actions"><button class="btn text" data-close>Cancelar</button><button class="btn" data-ok>Salvar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelector('[data-ok]').onclick = async()=>{
-      const v=d.querySelector('#pv').value.trim(); closeScrim();
-      if(v){ await setCfg({[k]:v}); paint('anim-in'); toast('Pasta atualizada'); }
-    };
-    setTimeout(()=>d.querySelector('#pv').focus(),50);
-  });
+  el.querySelectorAll('[data-back]').forEach(b=>b.onclick=back);
 }
+window.refreshAccounts=async()=>{
+  if(current()!=='account') return;
+  await Promise.all([loadAuth(),loadSpotify()]);
+  if(current()==='account' && !document.querySelector('#spSetup:not([hidden])')) paint('anim-in');
+};
 
-/* ============================================================================
-   DIALOGOS / SNACKBAR
-   ============================================================================ */
 function closeScrim(){ const s=document.querySelector('.scrim'); if(s) s.remove(); syncBackState(); }
 function scrim(html){
   closeScrim();
@@ -1650,28 +1299,6 @@ setInterval(refresh, 800);
 /* ============================================================================
    PAINEL LATERAL
    ============================================================================ */
-const ROUTES=[['home','Inicio'],['queue','Fila'],['tasks','Downloads'],['settings','Config'],['account','Conta'],['general','Geral'],['format','Formato'],['directory','Pasta'],['network','Rede'],['appearance','Aparencia'],['about','Sobre']];
-const navRow=document.getElementById('navRow');
-navRow.innerHTML=ROUTES.map(([r,l])=>`<button class="pbtn" data-route="${r}">${l}</button>`).join('');
-navRow.querySelectorAll('.pbtn').forEach(b=> b.onclick=()=>{
-  state.stack = b.dataset.route==='home' ? ['home'] : ['home', b.dataset.route];
-  paint('anim-in');
-});
-document.querySelectorAll('[data-theme-btn]').forEach(b=> b.onclick=()=>setTheme(b.dataset.themeBtn));
-function setTheme(t){
-  state.localPrefs.theme=t; state.localPrefs.darkTheme=t; saveLocal();
-  document.documentElement.dataset.theme=t;
-  document.querySelectorAll('[data-theme-btn]').forEach(x=>x.classList.toggle('on', x.dataset.themeBtn===t));
-}
-function bindPanel(id, fn){ const b=document.getElementById(id); if(b) b.onclick=fn; }
-bindPanel('actOpenMp3', ()=>localFetch('/api/open?path='+encodeURIComponent(cfg().dirAudio)));
-bindPanel('actOpenMp4', ()=>localFetch('/api/open?path='+encodeURIComponent(cfg().dirVideo)));
-bindPanel('actCancel', async()=>{ await post('/api/cancel'); toast('Cancelando download'); });
-bindPanel('actClearQueue', async()=>{ await post('/api/queue/clear'); await refresh(); toast('Fila limpa'); });
-
-const notes=document.getElementById('notes');
-if(notes){ notes.value=localStorage.getItem(LS+':notes')||''; notes.oninput=()=>localStorage.setItem(LS+':notes',notes.value); }
-
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){ if(document.querySelector('.scrim')) closeScrim(); else back(); }
 });
@@ -1687,7 +1314,6 @@ function fitStage(){
 }
 window.addEventListener('resize',fitStage); fitStage();
 
-setTheme(state.localPrefs.theme||'dark');
 refresh().then(()=>{
   paint();
   setTimeout(()=>checkAutoPaste(false), 300);

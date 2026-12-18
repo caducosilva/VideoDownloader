@@ -198,6 +198,7 @@ class WebUiActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        webView?.evaluateJavascript("window.refreshAccounts?.()", null)
         verificarAutoPaste()
     }
 
@@ -364,6 +365,7 @@ object LoginLauncher {
         "google" to ("Conta Google" to "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com%2F"),
         "instagram" to ("Instagram" to "https://www.instagram.com/accounts/login/"),
         "facebook" to ("Facebook" to "https://m.facebook.com/login/"),
+        "deezer" to ("Deezer" to "https://www.deezer.com/login"),
         "tiktok" to ("TikTok" to "https://www.tiktok.com/login"),
     )
 
