@@ -334,6 +334,8 @@ html[data-theme="light"] .kbd{background:#eceff5;border-color:#dadfe8}
    Toda a informacao vem do backend (server.py). Nada aqui e simulado.
    ============================================================================ */
 const API = '';                       // mesma origem (http://127.0.0.1:8765)
+const LS = 'ytdl-proto-v2';
+function loadLocal(){ try{ return JSON.parse(localStorage.getItem(LS+':local')||'{}'); }catch(e){ return {}; } }
 
 const state = {
   stack: ['home'],
@@ -345,7 +347,14 @@ const state = {
   playlist: null,       // {title, entries, sel:Set}
   openTaskId: null,
   openTaskLog: [],
+  localPrefs: Object.assign(
+    { theme:'dark', notification:true, downloadPlaylist:true, selectFormatBefore:false,
+      autoUpdateYtdlp:true, updateChannel:'stable', aria2:false, wifiOnly:true,
+      dynamicColor:true, darkTheme:'dark' },
+    loadLocal()
+  ),
 };
+function saveLocal(){ localStorage.setItem(LS+':local', JSON.stringify(state.localPrefs)); }
 function cfg(){ return (state.srv && state.srv.settings) || {}; }
 
 /* ---------------------------------------------------------------- rede */
@@ -461,6 +470,7 @@ SCREENS.home = () => {
   <div class="topbar">
     <button class="btn tonal" id="btnAccounts" style="display:flex;align-items:center;gap:7px;padding:9px 14px">${ic('user')} Contas</button>
     <div style="flex:1"></div>
+    <button class="icon-btn" id="btnSettings" title="Configurações">${ic('tune')}</button>
     <button class="icon-btn" id="btnTasks" title="Downloads e log">${ic('terminal')}</button>
     <button class="icon-btn" id="btnQueue" title="Lista de espera" style="position:relative">
       ${ic('queueAdd')}${qn?`<span class="badge">${qn}</span>`:''}
@@ -519,6 +529,7 @@ WIRE.home = (el) => {
     if(current()==='home') go('account');
   };
   el.querySelector('#btnTasks').onclick = ()=>go('tasks',{up:true});
+  el.querySelector('#btnSettings').onclick = ()=>go('settings',{up:true});
   el.querySelector('#btnQueue').onclick = ()=>go('queue',{up:true});
   el.querySelector('#segVideo').onclick = ()=>switchMode('video');
   el.querySelector('#segAudio').onclick = ()=>switchMode('audio');
@@ -1550,6 +1561,47 @@ WIRE.about = wireCommon;
    LINHAS
    ============================================================================ */
 function bar(title){ return `<div class="topbar"><button class="icon-btn" data-back>${ic('back')}</button><div class="title">${title}</div></div>`; }
+function prefRow(icon,title,desc,route){
+  return `<button class="pref" data-go="${route}"><span class="ic-wrap">${ic(icon)}</span>
+    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
+}
+function actRow(icon,title,desc){
+  return `<div class="pref" style="cursor:default"><span class="ic-wrap">${ic(icon)}</span>
+    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span></div>`;
+}
+function swSrv(key,title,desc){
+  const on=!!cfg()[key];
+  return `<button class="pref" data-swsrv="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span class="sw ${on?'on':''}"><i></i></span></button>`;
+}
+function swLocal(key,title,desc){
+  const on=!!state.localPrefs[key];
+  return `<button class="pref" data-swloc="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span class="sw ${on?'on':''}"><i></i></span></button>`;
+}
+function chipSrv(key,title,pairs){
+  const v=String(cfg()[key]);
+  return `<div style="padding:12px 24px"><div style="font-size:14.5px;font-weight:500;margin-bottom:8px">${title}</div>
+    <div class="chips">${pairs.map(([val,lab])=>`<button class="chip ${v===val?'sel':''}" data-chipsrv="${key}|${val}">${lab}</button>`).join('')}</div></div>`;
+}
+function numSrv(key,title,desc,step){
+  return `<div class="pref" style="cursor:default"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
+    <span style="display:flex;align-items:center;gap:6px">
+      <button class="icon-btn small" data-numsrv="${key}|${-step}">&minus;</button>
+      <span style="min-width:44px;text-align:center;font-weight:700;font-size:14px">${cfg()[key]||0}</span>
+      <button class="icon-btn small" data-numsrv="${key}|${step}">+</button>
+    </span></div>`;
+}
+function pickLocal(key,title,options){
+  return `<button class="pref" data-pickloc="${key}" data-opts='${JSON.stringify(options)}' data-title="${title}">
+    <span class="txt"><span class="t">${title}</span><span class="d">${options[state.localPrefs[key]]||''}</span></span>
+    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
+}
+function pathSrv(key,title){
+  return `<button class="pref" data-pathsrv="${key}"><span class="ic-wrap">${ic('folder')}</span>
+    <span class="txt"><span class="t">${title}</span><span class="d" style="font-family:Consolas,monospace;font-size:11.5px;word-break:break-all">${esc(cfg()[key]||'')}</span></span></button>`;
+}
 function wireCommon(el){
   el.querySelectorAll('[data-back]').forEach(b=> b.onclick = back);
   el.querySelectorAll('[data-go]').forEach(b=> b.onclick = async()=>{
@@ -1667,11 +1719,13 @@ setInterval(refresh, 800);
    ============================================================================ */
 const ROUTES=[['home','Inicio'],['queue','Fila'],['tasks','Downloads'],['settings','Config'],['account','Conta'],['general','Geral'],['format','Formato'],['directory','Pasta'],['server','Servidor'],['network','Rede'],['appearance','Aparencia'],['about','Sobre']];
 const navRow=document.getElementById('navRow');
-navRow.innerHTML=ROUTES.map(([r,l])=>`<button class="pbtn" data-route="${r}">${l}</button>`).join('');
-navRow.querySelectorAll('.pbtn').forEach(b=> b.onclick=()=>{
-  state.stack = b.dataset.route==='home' ? ['home'] : ['home', b.dataset.route];
-  paint('anim-in');
-});
+if(navRow){
+  navRow.innerHTML=ROUTES.map(([r,l])=>`<button class="pbtn" data-route="${r}">${l}</button>`).join('');
+  navRow.querySelectorAll('.pbtn').forEach(b=> b.onclick=()=>{
+    state.stack = b.dataset.route==='home' ? ['home'] : ['home', b.dataset.route];
+    paint('anim-in');
+  });
+}
 document.querySelectorAll('[data-theme-btn]').forEach(b=> b.onclick=()=>setTheme(b.dataset.themeBtn));
 function setTheme(t){
   state.localPrefs.theme=t; state.localPrefs.darkTheme=t; saveLocal();
