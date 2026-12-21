@@ -24,8 +24,24 @@ internal object MediaOutput {
         val temp = File.createTempFile(".pending-", ".$ext", dir)
         try {
             source.inputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
-            check(temp.length() == source.length() && temp.renameTo(target)) {
+            check(temp.length() == source.length()) {
                 "Falha ao salvar ${target.name}. O arquivo anterior foi preservado."
+            }
+            if (!temp.renameTo(target)) {
+                check(overwrite && target.isFile) {
+                    "Falha ao salvar ${target.name}. O arquivo anterior foi preservado."
+                }
+                // No Windows, renameTo não substitui um arquivo existente. Deixa o anterior
+                // recuperável até o novo estar no destino; no Android o rename direto é atômico.
+                val backup = File.createTempFile(".backup-", ".$ext", dir)
+                backup.delete()
+                check(target.renameTo(backup)) { "Falha ao preservar ${target.name}." }
+                if (temp.renameTo(target)) {
+                    backup.delete()
+                } else {
+                    check(backup.renameTo(target)) { "Falha ao restaurar ${target.name}; cópia anterior em ${backup.name}." }
+                    error("Falha ao salvar ${target.name}. O arquivo anterior foi preservado.")
+                }
             }
             return target
         } finally {
