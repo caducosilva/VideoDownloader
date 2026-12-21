@@ -18,6 +18,10 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.RenderProcessGoneDetail
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,11 +32,22 @@ import com.abobi.video.downloader.util.StoragePermissionHelper
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,6 +58,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.systemBars
 import com.abobi.video.downloader.ui.theme.SealTheme
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A interface do app e exatamente a mesma que rodava no PC: o HTML fica em assets/webui e
@@ -52,6 +68,9 @@ class WebUiActivity : ComponentActivity() {
 
     private lateinit var server: LocalApiServer
     private var webView: WebView? = null
+    private var webViewGeneration by mutableIntStateOf(0)
+    private var showWebError by mutableStateOf(false)
+    private var blankRecoveryAttempts = 0
     private var lastSharedTime = 0L
     @Volatile
     private var canGoBackInWeb = false
@@ -180,15 +199,58 @@ class WebUiActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    WebUi(
-                        url = "http://127.0.0.1:$porta/",
-                        bridge = bridge,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(WindowInsets.systemBars.asPaddingValues()),
-                        onReady = { webView = it },
-                        onPageFinished = { verificarAutoPaste() }
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        key(webViewGeneration) {
+                            WebUi(
+                                url = "http://127.0.0.1:$porta/",
+                                bridge = bridge,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(WindowInsets.systemBars.asPaddingValues()),
+                                onReady = { webView = it },
+                                onPageFinished = { view ->
+                                    verificarAutoPaste()
+                                    view.postDelayed({
+                                        if (webView !== view || isFinishing || isDestroyed) return@postDelayed
+                                        view.evaluateJavascript(
+                                            "!!document.querySelector('#viewport .page')"
+                                        ) { rendered ->
+                                            if (webView !== view) return@evaluateJavascript
+                                            if (rendered == "true") {
+                                                blankRecoveryAttempts = 0
+                                                showWebError = false
+                                            } else if (blankRecoveryAttempts++ == 0) {
+                                                view.reload()
+                                            } else {
+                                                showWebError = true
+                                            }
+                                        }
+                                    }, 3000)
+                                },
+                                onPageError = { showWebError = true },
+                                onRenderGone = {
+                                    webView = null
+                                    canGoBackInWeb = false
+                                    showWebError = false
+                                    webViewGeneration++
+                                },
+                            )
+                        }
+                        if (showWebError) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("A tela não carregou.")
+                                Button(onClick = {
+                                    showWebError = false
+                                    blankRecoveryAttempts = 0
+                                    webView?.reload()
+                                }) { Text("Recarregar") }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -282,9 +344,12 @@ private fun WebUi(
     bridge: WebUiActivity.AndroidBridge,
     modifier: Modifier = Modifier,
     onReady: (WebView) -> Unit,
-    onPageFinished: () -> Unit,
+    onPageFinished: (WebView) -> Unit,
+    onPageError: () -> Unit,
+    onRenderGone: () -> Unit,
 ) {
     val context = LocalContext.current
+    val destroyed = remember { AtomicBoolean(false) }
     val view = remember {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -301,13 +366,37 @@ private fun WebUi(
                 }
             }
             webViewClient = object : WebViewClient() {
+                private var mainFrameFailed = false
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    mainFrameFailed = false
+                    super.onPageStarted(view, url, favicon)
+                }
+
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request?.isForMainFrame == true) {
+                        mainFrameFailed = true
+                        onPageError()
+                    }
+                }
+
+                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                    if (view != null && destroyed.compareAndSet(false, true)) {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.destroy()
+                    }
+                    onRenderGone()
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    if (mainFrameFailed || view == null) return
                     view?.evaluateJavascript(
                         "if (typeof window.syncBackState === 'function') window.syncBackState();",
                         null
                     )
-                    onPageFinished()
+                    onPageFinished(view)
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -326,7 +415,12 @@ private fun WebUi(
     }
     DisposableEffect(Unit) {
         onReady(view)
-        onDispose { view.destroy() }
+        onDispose {
+            if (destroyed.compareAndSet(false, true)) {
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+            }
+        }
     }
     AndroidView(factory = { view }, modifier = modifier)
 }

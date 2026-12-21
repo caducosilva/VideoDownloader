@@ -79,6 +79,8 @@ Em **Configurações > Servidor doméstico**, informe o endereço do KA Família
 
 A cópia no celular só é apagada depois que o servidor confirma tamanho e SHA-256. Erros de rede, falta de espaço ou falha de conferência preservam o arquivo no celular. O painel mostra o estado de cada item e permite tentar novamente. Downloads antigos podem ser incluídos pela opção da mesma tela. A sincronização requer o pareamento inicial e não usa credenciais embutidas no APK.
 
+Se a interface web perder o processo de renderização ou não conseguir carregar a página local, o aplicativo recria a tela. Quando a página continuar vazia, aparece a ação **Recarregar**, sem precisar encerrar o aplicativo.
+
 ---
 
 ## Compilação e instalação
