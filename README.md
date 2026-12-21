@@ -67,6 +67,18 @@ Tudo cai direto na pasta do tipo de mídia escolhido, sem subpasta por playlist:
 - Log real do yt-dlp por download
 - 100% livre e open source: sem anúncios, sem rastreamento e sem coleta de dados
 
+## Atualização do yt-dlp
+
+Ao atualizar o APK, o app invalida a cópia extraída do yt-dlp e os marcadores de versão persistidos pela biblioteca. Isso evita que o atualizador considere atual um binário antigo. Se não houver uma versão registrada, a fila atualiza o yt-dlp antes de iniciar o download e só prossegue quando a atualização termina com sucesso.
+
+**Correção e validação em 16/12/2026:** a versão 1.18.5 (versionCode 20180502) foi compilada e instalada no Galaxy S25 Ultra. O runtime foi atualizado para `2026.12.14.235905`; um download de áudio concluiu com status `done` e gerou um MP3 em `Download/VideoDownloader/mp3/` (14.981.297 bytes). O aviso de versão antiga não apareceu nos logs dessa execução.
+
+## Envio automático ao servidor doméstico
+
+Em **Configurações > Servidor doméstico**, informe o endereço do KA Família, o token de acesso e o PIN do perfil Carlos para parear uma vez. Depois disso, músicas e vídeos baixados entram em uma fila local. Se o servidor estiver disponível, o envio começa; se estiver fora do ar, a fila tenta novamente quando a rede voltar. A fila fica no banco do aplicativo e é retomada após fechar o app ou reiniciar o aparelho. O Android pode adiar trabalhos em segundo plano conforme suas restrições de bateria.
+
+A cópia no celular só é apagada depois que o servidor confirma tamanho e SHA-256. Erros de rede, falta de espaço ou falha de conferência preservam o arquivo no celular. O painel mostra o estado de cada item e permite tentar novamente. Downloads antigos podem ser incluídos pela opção da mesma tela. A sincronização requer o pareamento inicial e não usa credenciais embutidas no APK.
+
 ---
 
 ## Compilação e instalação

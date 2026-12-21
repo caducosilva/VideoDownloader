@@ -26,12 +26,14 @@ import com.abobi.video.downloader.util.NotificationUtil
 import com.abobi.video.downloader.util.PreferenceUtil
 import com.abobi.video.downloader.util.PreferenceUtil.getString
 import com.abobi.video.downloader.util.PreferenceUtil.updateBoolean
+import com.abobi.video.downloader.util.PreferenceUtil.updateLong
 import com.abobi.video.downloader.util.PreferenceUtil.updateString
 import com.abobi.video.downloader.util.SDCARD_URI
 import com.abobi.video.downloader.util.SUBDIRECTORY_EXTRACTOR
 import com.abobi.video.downloader.util.SUBDIRECTORY_PLAYLIST_TITLE
 import com.abobi.video.downloader.util.UpdateUtil
 import com.abobi.video.downloader.util.VIDEO_DIRECTORY
+import com.abobi.video.downloader.util.YT_DLP_UPDATE_TIME
 import com.abobi.video.downloader.util.YT_DLP_VERSION
 import com.tencent.mmkv.MMKV
 import com.yausername.aria2c.Aria2c
@@ -74,6 +76,15 @@ class App : Application() {
                 val installMarker = packageInfo.lastUpdateTime.toString()
                 if ("bundled_ytdlp_marker".getString("") != installMarker) {
                     File(noBackupFilesDir, "youtubedl-android/yt-dlp").deleteRecursively()
+                    check(
+                        getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
+                            .edit()
+                            .remove("dlpVersion")
+                            .remove("dlpVersionName")
+                            .commit()
+                    ) { "Could not reset the bundled yt-dlp version cache" }
+                    YT_DLP_VERSION.updateString("")
+                    YT_DLP_UPDATE_TIME.updateLong(0L)
                     "bundled_ytdlp_marker".updateString(installMarker)
                 }
                 YoutubeDL.init(this@App)
@@ -95,6 +106,10 @@ class App : Application() {
         }
 
         initializeDownloadDirectories()
+
+        // Fila de envio ao servidor doméstico: recupera o que ficou pendente e agenda a rede de segurança.
+        runCatching { com.abobi.video.downloader.sync.SyncEngine.init(this) }
+            .onFailure { android.util.Log.w("App", "sincronização indisponível: ${it.message}") }
 
         if (Build.VERSION.SDK_INT >= 26) NotificationUtil.createNotificationChannel()
 

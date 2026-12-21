@@ -77,6 +77,7 @@ class DownloadEngine(private val context: Context) {
             .put("size", size).put("mode", mode).put("status", status)
             .put("progress", progress).put("text", text)
             .put("file", file ?: JSONObject.NULL)
+            .put("sync", com.abobi.video.downloader.sync.SyncEngine.syncStateOf(file) ?: JSONObject.NULL)
     }
 
     // ------------------------------------------------------------------ ajustes
@@ -335,11 +336,43 @@ class DownloadEngine(private val context: Context) {
                     else File(File(App.videoDownloadDir).parentFile, "fotos")
                 val saved = InstagramProfile.save(media, context.cacheDir, dir) { cancelado.get() }
                 android.media.MediaScannerConnection.scanFile(context, arrayOf(saved.path), null, null)
+                if (media.ext == "mp4") {
+                    com.abobi.video.downloader.sync.SyncEngine.onDownloadFinished(
+                        listOf(saved.path), audio = false, privateMode = false,
+                    )
+                }
                 item.file = saved.path
                 item.progress = 100.0
                 item.status = "done"
                 item.text = "Concluído"
                 return@runCatching
+            }
+            if (YoutubeDL.getInstance().version(context).isNullOrBlank()) {
+                item.text = "Atualizando yt-dlp..."
+                log(item.id, "[yt-dlp] atualizando runtime antes do download")
+                val update = updateYtDlp()
+                if (!update.optBoolean("ok")) {
+                    throw IllegalStateException(
+                        update.optString("error", "nao foi possivel atualizar yt-dlp")
+                    )
+                }
+                log(item.id, "[yt-dlp] runtime atualizado: ${update.optString("version", "?")}")
+            }
+
+            var trilhaSpotify: SpotifyResolver.Track? = null
+            if (SpotifyResolver.isSpotifyUrl(item.url)) {
+                item.text = "Procurando no YouTube..."
+                val faixa = SpotifyResolver.fetchTracks(item.url).firstOrNull()
+                    ?: throw IllegalStateException("link do Spotify sem faixa")
+                val alvo = SpotifyResolver.findOnYouTube(faixa)
+                    ?: throw IllegalStateException("nao achei essa faixa no YouTube")
+                item.album?.let { trilhaSpotify = faixa.copy(album = it) }
+                trilhaSpotify = trilhaSpotify ?: faixa
+                SpotifyResolver.rememberTrack(alvo, trilhaSpotify!!)
+                item.url = alvo
+                item.mode = "audio"
+                item.title = faixa.displayName
+                log(item.id, "[spotify] ${faixa.displayName} -> $alvo")
             }
             val key = if (item.mode == "audio") {
                 mp3Key(item.url)
@@ -447,11 +480,17 @@ class DownloadEngine(private val context: Context) {
     /** Baixa a versao mais nova do yt-dlp: o YouTube muda o player e a versao velha para de achar formato. */
     fun updateYtDlp(): JSONObject = runBlocking {
         runCatching {
+            App.awaitInitialization()
             val status = com.abobi.video.downloader.util.UpdateUtil.updateYtDlp()
+            val ok = status == YoutubeDL.UpdateStatus.DONE ||
+                status == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE
             JSONObject()
-                .put("ok", true)
+                .put("ok", ok)
                 .put("status", status?.name ?: "?")
                 .put("version", YoutubeDL.getInstance().version(context) ?: "?")
+                .apply {
+                    if (!ok) put("error", "yt-dlp nao foi atualizado (status=${status?.name ?: "?"})")
+                }
         }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "falhou") }
     }
 

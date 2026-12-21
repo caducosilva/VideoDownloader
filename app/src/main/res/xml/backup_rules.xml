@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 e anterior: a fila de envio e os segredos do pareamento nunca vão para backup.
+     O texto cifrado não abriria em outro aparelho (a chave fica no Keystore) e a fila aponta
+     para arquivos que só existem neste celular. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="sync_secrets.xml" />
+    <exclude domain="sharedpref" path="sync_settings.xml" />
+    <exclude domain="database" path="sync_queue.db" />
+    <exclude domain="database" path="sync_queue.db-wal" />
+    <exclude domain="database" path="sync_queue.db-shm" />
+</full-backup-content>

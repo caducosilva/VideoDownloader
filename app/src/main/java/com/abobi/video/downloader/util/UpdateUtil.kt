@@ -70,13 +70,14 @@ object UpdateUtil {
                 appContext = context,
                 updateChannel = channel
             ).also {
-                if (it == YoutubeDL.UpdateStatus.DONE) {
+                if (it == YoutubeDL.UpdateStatus.DONE ||
+                    it == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE
+                ) {
                     YoutubeDL.getInstance().version(context)?.let {
                         PreferenceUtil.encodeString(YT_DLP_VERSION, it)
                     }
+                    YT_DLP_UPDATE_TIME.updateLong(System.currentTimeMillis())
                 }
-                val now = System.currentTimeMillis()
-                YT_DLP_UPDATE_TIME.updateLong(now)
             }
         }
 

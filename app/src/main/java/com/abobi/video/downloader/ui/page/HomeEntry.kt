@@ -32,6 +32,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navigation
+import com.abobi.video.downloader.App
 import com.abobi.video.downloader.Downloader
 import com.abobi.video.downloader.R
 import com.abobi.video.downloader.ui.common.LocalWindowWidthState
@@ -191,6 +192,7 @@ fun HomeEntry(
         val downloaderState by Downloader.downloaderState.collectAsStateWithLifecycle()
 
         LaunchedEffect(Unit) {
+            App.awaitInitialization()
             if (downloaderState !is Downloader.State.Idle) return@LaunchedEffect
 
             if (!YT_DLP_AUTO_UPDATE.getBoolean() && YT_DLP_VERSION.getString()

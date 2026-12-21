@@ -359,6 +359,7 @@ object Downloader {
             this[key] = newValue
         }
         FileUtil.scanDownloadDirectoryToMediaLibrary(COMMAND_DIRECTORY.getString())
+        com.abobi.video.downloader.sync.SyncEngine.onCommandFinished(COMMAND_DIRECTORY.getString())
     }
 
 

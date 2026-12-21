@@ -1235,9 +1235,375 @@ WIRE.account = (el)=>{
   };
 };
 
+SCREENS.splists = () => {
+  const ls = state.splists||[];
+  return `
+  ${bar('Playlists do Spotify')}
+  <div class="page-scroll">
+    <div style="padding:0 24px 10px" class="hint">${ls.length} lista(s) da conta ${esc(state.sp.user||'')}</div>
+    ${ls.map(l=>`
+      <div class="track" data-sp="${esc(l.url)}">
+        <div class="tt" style="background:#000;overflow:hidden">${l.thumbnail?`<img src="${esc(l.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:ic('music')}</div>
+        <div class="ti"><b>${esc(l.title)}</b><span>${l.count!=null? l.count+' faixas':'suas curtidas'}${l.owner?' · '+esc(l.owner):''}</span></div>
+        <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span>
+      </div>`).join('')||'<div class="hint" style="padding:40px 24px;text-align:center">nenhuma playlist</div>'}
+    <div style="height:24px"></div>
+  </div>`;
+};
+WIRE.splists = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('[data-sp]').forEach(b=> b.onclick = async()=>{
+    toast('Lendo as faixas...');
+    const info = await api('/api/info?url='+encodeURIComponent(b.dataset.sp));
+    if(info.error || !info.playlist){ toast('Erro: '+((info.error||'sem faixas')).slice(0,60)); return; }
+    state.playlist = {title: info.playlist.title, entries: info.playlist.entries, sel:new Set(info.playlist.entries.map((_,i)=>i))};
+    go('playlist',{up:true});
+  });
+};
+
+SCREENS.mylists = () => {
+  const ls = state.mylists||[];
+  return `
+  ${bar('Minhas playlists')}
+  <div class="page-scroll">
+    <div style="padding:0 24px 10px" class="hint">${ls.length} playlist(s) da sua conta</div>
+    ${ls.map(l=>`
+      <div class="track" data-pl="${esc(l.url)}">
+        <div class="tt" style="background:#000;overflow:hidden">${l.thumbnail?`<img src="${esc(l.thumbnail)}" style="width:100%;height:100%;object-fit:cover">`:ic('list')}</div>
+        <div class="ti"><b>${esc(l.title)}</b><span>${l.count? l.count+' videos':'playlist'}</span></div>
+        <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span>
+      </div>`).join('')||'<div class="hint" style="padding:40px 24px;text-align:center">nenhuma playlist encontrada</div>'}
+    <div style="height:24px"></div>
+  </div>`;
+};
+WIRE.mylists = (el)=>{
+  wireCommon(el);
+  el.querySelectorAll('[data-pl]').forEach(b=> b.onclick = async()=>{
+    toast('Lendo a playlist...');
+    const info = await api('/api/info?url='+encodeURIComponent(b.dataset.pl));
+    if(info.error || !info.playlist){ toast('Erro: '+((info.error||info.playlistError||'sem itens')).slice(0,60)); return; }
+    state.playlist = {title: info.playlist.title, entries: info.playlist.entries, sel:new Set(info.playlist.entries.map((_,i)=>i))};
+    go('playlist',{up:true});
+  });
+};
+
+/* ============================================================================
+   CONFIGURACOES
+   ============================================================================ */
+SCREENS.settings = () => `
+  ${bar('Configuracoes')}
+  <div class="page-scroll">
+    <div style="padding:8px 24px 20px"><div class="display-title" style="font-size:30px">Configuracoes</div></div>
+    ${prefRow('user','Contas','Google/YouTube, Instagram, Facebook e TikTok no navegador interno','account')}
+    ${prefRow('tune','Geral','Playlists, formato antes de baixar, SponsorBlock','general')}
+    ${prefRow('movie','Formato e qualidade','Resolucao, MP3 e metadados ID3','format')}
+    ${prefRow('folder','Pasta de download','Onde os arquivos sao salvos','directory')}
+    ${prefRow('wifi','Servidor doméstico','Envia músicas e vídeos baixados para o servidor da casa','server')}
+    ${prefRow('wifi','Rede','Limite de velocidade','network')}
+    ${prefRow('palette','Aparencia','Tema e cores','appearance')}
+    ${prefRow('info','Sobre','Versao do yt-dlp e do app','about')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.settings = wireCommon;
+
+
+/* ============================================================================
+   SERVIDOR DOMESTICO (fila de envio com conferencia de integridade)
+   ============================================================================ */
+state.sync = {loaded:false};
+function askConfirm(title, text, okLabel){
+  return new Promise(res=>{
+    const d = scrim(`<div class="dialog"><h3>${esc(title)}</h3><div class="hint" style="line-height:1.5;margin:8px 0 16px">${esc(text)}</div>
+      <div class="actions"><button class="btn text" data-no>Cancelar</button><button class="btn" data-yes>${esc(okLabel||'Confirmar')}</button></div></div>`);
+    d.querySelector('[data-no]').onclick = ()=>{ closeScrim(); res(false); };
+    d.querySelector('[data-yes]').onclick = ()=>{ closeScrim(); res(true); };
+  });
+}
+async function loadSync(){
+  try{ state.sync = Object.assign({loaded:true}, await api('/api/sync/state')); }
+  catch(e){ state.sync = {loaded:false, error:e.message}; }
+}
+const SYNC_LINK = {
+  DISABLED:'Desativado', NOT_PAIRED:'Não pareado', IDLE:'Em dia', ONLINE:'Conectado',
+  OFFLINE:'Servidor inacessível: os arquivos ficam no celular e seguem quando ele voltar',
+  AUTH_REQUIRED:'Pareamento expirado: refaça o pareamento'
+};
+const SYNC_STATE = {
+  PENDING:'Na fila', UPLOADING:'Enviando', VERIFIED:'Conferido, apagando do celular',
+  DONE:'No servidor', REJECTED:'Recusado pelo servidor', MISSING:'Arquivo não está mais no celular',
+  DUPLICATE_UNPROVEN:'Já existe no servidor, falta confirmar'
+};
+function fmtBytes(n){ n=+n||0; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return (i?n.toFixed(1):n)+' '+u[i]; }
+function syncItemsHtml(sy){
+  const items = sy.items||[];
+  if(!items.length) return '<div class="hint" style="padding:8px 0">Nenhum arquivo na fila de envio.</div>';
+  return items.map(it=>{
+    const wait = it.state==='PENDING' && it.nextAttemptAt>sy.now ? ' (nova tentativa em '+Math.max(1,Math.round((it.nextAttemptAt-sy.now)/1000))+' s)' : '';
+    const cat = it.category==='Musicas' ? 'Músicas' : 'Videoclipes';
+    const action = (it.state==='DUPLICATE_UNPROVEN'||it.state==='REJECTED'||it.state==='MISSING') ? `<button class="btn text" style="font-size:12px;padding:4px 8px" data-syncretry="${it.id}">Tentar de novo</button>` : '';
+    return `<div class="card" style="margin-bottom:8px;padding:10px 12px">
+      <div style="font-size:13px;font-weight:600;word-break:break-all">${esc(it.name)}</div>
+      <div class="hint" style="margin-top:2px">${esc(SYNC_STATE[it.state]||it.state)}${esc(wait)} · ${cat} · ${fmtBytes(it.size)}${it.state==='DONE'&&!it.localDeleted?' · cópia no celular mantida':''}</div>
+      ${it.remoteName&&it.remoteName!==it.name?`<div class="hint">Nome no servidor: ${esc(it.remoteName)}</div>`:''}
+      ${it.error&&it.state!=='DONE'?`<div class="hint" style="color:var(--error);margin-top:2px">${esc(it.error)}</div>`:''}
+      ${action}
+    </div>`;
+  }).join('');
+}
+function syncDynHtml(){
+  const sy = state.sync;
+  if(!sy.loaded) return `<div class="hint">Não consegui ler o estado: ${esc(sy.error||'')}</div>`;
+  const c = sy.counts||{}; const n = k=>c[k]||0;
+  const prog = sy.progress ? `<div class="hint" style="margin-top:6px">Enviando ${esc(sy.progress.name)}: ${fmtBytes(sy.progress.sent)} de ${fmtBytes(sy.progress.total)}</div>` : '';
+  const when = sy.lastLinkAt ? new Date(sy.lastLinkAt).toLocaleTimeString() : '';
+  return `
+    <div class="card" style="background:${sy.link==='ONLINE'||sy.link==='IDLE'?'var(--primary-container)':'var(--surface-container)'}">
+      <div style="font-size:15px;font-weight:700">${esc(SYNC_LINK[sy.enabled?sy.link:'DISABLED']||sy.link)}</div>
+      <div class="hint" style="margin-top:4px">${sy.lastEndpoint?esc(sy.lastEndpoint)+' · ':''}${when?'verificado às '+esc(when):''}</div>
+      <div class="hint" style="margin-top:4px">Na fila ${n('PENDING')+n('UPLOADING')} · Conferidos ${n('VERIFIED')} · No servidor ${n('DONE')} · Atenção ${n('REJECTED')+n('MISSING')+n('DUPLICATE_UNPROVEN')}</div>
+      ${prog}
+    </div>
+    ${sy.paired?`
+    <button class="pref" data-syncsw="enabled"><span class="txt"><span class="t">Enviar downloads ao servidor</span><span class="d">Música em Musicas, vídeo em Videoclipes; o nome e o formato escolhidos são mantidos</span></span><span class="sw ${sy.enabled?'on':''}"><i></i></span></button>
+    <button class="pref" data-syncsw="deleteLocal"><span class="txt"><span class="t">Apagar do celular após conferir</span><span class="d">Só depois de o servidor confirmar tamanho e SHA-256 idênticos</span></span><span class="sw ${sy.deleteLocal?'on':''}"><i></i></span></button>
+    <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">
+      <button class="btn" id="syncNow">Enviar agora</button>
+      <button class="btn tonal" id="syncOld">Incluir downloads antigos da pasta</button>
+      <button class="btn text" id="syncRetryAll">Tentar de novo os recusados</button>
+      <button class="btn text" id="syncRepair">Refazer pareamento</button>
+      <button class="btn text" id="syncUnpair" style="color:var(--error)">Desparear (os arquivos do celular são mantidos)</button>
+    </div>
+    <div class="subtitle" style="padding:8px 0 4px">Fila de envio</div>
+    ${syncItemsHtml(sy)}`:''}`;
+}
+function syncPairHtml(sy){
+  return `
+    <div class="hint" style="line-height:1.6;margin:8px 0">
+      O envio usa a sessão de administrador do perfil <b>Carlos</b>. Informe o endereço do servidor, o
+      <b>token de acesso</b> do servidor e o <b>PIN</b>. Nada disso fica no código do app: tudo é guardado
+      cifrado neste aparelho (Android Keystore). Em rede doméstica por HTTP o PIN trafega sem criptografia;
+      fora de casa use o endereço HTTPS.
+    </div>
+    <div class="tf"><input id="spUrl" placeholder="http://192.168.15.22:8099" autocomplete="off" spellcheck="false" value="${esc((sy.urls&&sy.urls[0])||'')}"><label>Endereço do servidor</label></div>
+    <div class="tf"><input id="spUrl2" placeholder="https://… (opcional, fora de casa)" autocomplete="off" spellcheck="false" value="${esc((sy.urls&&sy.urls[1])||'')}"><label>Endereço alternativo</label></div>
+    <div class="tf"><input id="spFam" type="password" autocomplete="off"><label>Token de acesso do servidor</label></div>
+    <div class="tf"><input id="spPin" type="password" inputmode="numeric" autocomplete="off"><label>PIN do perfil Carlos</label></div>
+    <button class="pref" id="spRem"><span class="txt"><span class="t">Renovar a sessão automaticamente</span><span class="d">Guarda o token e o PIN cifrados para renovar a cada 30 dias sem pedir de novo</span></span><span class="sw on"><i></i></span></button>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+      <button class="btn tonal" id="spFind">Detectar servidor na rede</button>
+      <button class="btn" id="spGo">Parear e ativar</button>
+    </div>
+    <div class="hint" id="spMsg" style="margin-top:8px"></div>`;
+}
+SCREENS.server = () => `
+  ${bar('Servidor doméstico')}
+  <div class="page-scroll"><div style="padding:8px 24px 24px">
+    <div id="syncDyn">${syncDynHtml()}</div>
+    <div id="syncPair" style="display:${state.sync.paired?'none':'block'}">${syncPairHtml(state.sync)}</div>
+  </div></div>`;
+WIRE.server = (el)=>{
+  wireCommon(el);
+  const dyn = el.querySelector('#syncDyn'), pair = el.querySelector('#syncPair');
+  const msg = t=>{ const m=el.querySelector('#spMsg'); if(m) m.textContent=t; };
+  function wireDyn(){
+    dyn.querySelectorAll('[data-syncsw]').forEach(b=> b.onclick = async()=>{
+      const k=b.dataset.syncsw; const r = await post('/api/sync/config', {[k]: !state.sync[k]});
+      if(r.error) toast(r.error); await loadSync(); dyn.innerHTML=syncDynHtml(); wireDyn();
+    });
+    const on=(id,fn)=>{ const b=dyn.querySelector('#'+id); if(b) b.onclick=fn; };
+    on('syncNow', async()=>{ await post('/api/sync/now'); toast('Enviando...'); });
+    on('syncOld', async()=>{ const r=await post('/api/sync/scanold'); toast((r.added||0)+' arquivo(s) entraram na fila'); });
+    on('syncRetryAll', async()=>{ await post('/api/sync/retry'); toast('Tentando de novo'); });
+    on('syncRepair', ()=>{ pair.style.display='block'; pair.scrollIntoView(); });
+    on('syncUnpair', async()=>{ if(!await askConfirm('Desparear o servidor?','Os arquivos que ainda estão no celular são mantidos e a fila fica guardada.','Desparear')) return; await post('/api/sync/unpair'); await loadSync(); paint('anim-in'); });
+    dyn.querySelectorAll('[data-syncretry]').forEach(b=> b.onclick = async()=>{ await post('/api/sync/retry',{id:+b.dataset.syncretry}); toast('Na fila de novo'); });
+  }
+  wireDyn();
+  let remember = true;
+  const rem = el.querySelector('#spRem');
+  if(rem) rem.onclick = ()=>{ remember=!remember; rem.querySelector('.sw').classList.toggle('on', remember); };
+  const find = el.querySelector('#spFind');
+  if(find) find.onclick = async()=>{
+    msg('Procurando na rede...'); const r = await post('/api/sync/discover');
+    if(r.urls && r.urls.length){ el.querySelector('#spUrl').value = r.urls[0]; msg('Encontrado: '+r.urls[0]); } else msg('Nenhum servidor respondeu. Digite o endereço.');
+  };
+  const go = el.querySelector('#spGo');
+  if(go) go.onclick = async()=>{
+    msg('Conectando...');
+    const r = await post('/api/sync/pair', {
+      url: el.querySelector('#spUrl').value, url2: el.querySelector('#spUrl2').value,
+      familyToken: el.querySelector('#spFam').value, pin: el.querySelector('#spPin').value, remember
+    });
+    el.querySelector('#spFam').value=''; el.querySelector('#spPin').value='';
+    if(r.ok){ toast('Servidor pareado'); await loadSync(); paint('anim-in'); } else msg(r.error||'Falha ao parear.');
+  };
+  const timer = setInterval(async()=>{
+    if(current()!=='server' || document.querySelector('.scrim')){ if(current()!=='server') clearInterval(timer); return; }
+    await loadSync(); dyn.innerHTML = syncDynHtml(); wireDyn();
+  }, 2000);
+};
+
+SCREENS.general = () => `
+  ${bar('Geral')}
+  <div class="page-scroll">
+    <div class="subtitle">Downloads</div>
+    ${swLocal('downloadPlaylist','Perguntar sobre playlist','Quando o link tiver lista, escolher entre video unico ou a lista')}
+    ${swLocal('selectFormatBefore','Escolher formato antes de baixar','Mostra os formatos reais que o yt-dlp encontrou')}
+    ${swSrv('sponsorblock','SponsorBlock','Remove trechos patrocinados com ffmpeg')}
+    <div class="divider"></div>
+    <div class="subtitle">Somente no Android</div>
+    ${swLocal('notification','Notificacao de download','Progresso na barra de notificacoes do celular')}
+    ${swLocal('autoUpdateYtdlp','Atualizar yt-dlp automaticamente','Verifica nova versao a cada 24 horas')}
+    ${swLocal('wifiOnly','Baixar apenas no Wi-Fi','Bloqueia downloads em rede movel')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.general = wireCommon;
+
+SCREENS.format = () => `
+  ${bar('Formato e qualidade')}
+  <div class="page-scroll">
+    <div class="subtitle">Video</div>
+    ${chipSrv('videoRes','Resolucao (teto do app: 1080p 30fps)',[['1080','1080p'],['720','720p'],['480','480p'],['360','360p']])}
+    ${chipSrv('videoFmt','Container',[['mp4','mp4'],['mkv','mkv'],['webm','webm']])}
+    ${swSrv('preferCompat','Compatibilidade maxima','Prioriza H.264 + AAC. Sem isso o YouTube entrega AV1/Opus, que muito player Android nao abre')}
+    ${swSrv('maxFps30','Limitar a 30 fps','Teto fixo de 30 fps. Se o video so tiver 60 fps na resolucao escolhida, o ffmpeg converte')}
+    <div class="divider"></div>
+    <div class="subtitle">Duplicados</div>
+    ${swSrv('skipDuplicates','Nao baixar duplicados','Se ja existir arquivo com o mesmo nome e o mesmo tamanho exato, pula. Se o tamanho for diferente, salva como (2)')}
+    <div class="divider"></div>
+    <div class="subtitle">Audio</div>
+    ${chipSrv('audioFmt','Formato',[['mp3','mp3'],['m4a','m4a'],['opus','opus'],['flac','flac']])}
+    ${chipSrv('audioBitrate','Bitrate',[['128','128k'],['192','192k'],['256','256k'],['320','320k']])}
+    ${swSrv('embedThumb','Embutir capa','A miniatura vira a arte do arquivo')}
+    ${swSrv('embedMetadata','Embutir metadados','Titulo, artista e ano gravados no arquivo')}
+    ${swSrv('embedSubs','Embutir legendas','Baixa legendas pt/en quando existirem')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.format = wireCommon;
+
+SCREENS.directory = () => `
+  ${bar('Pasta de download')}
+  <div class="page-scroll">
+    <div style="padding:14px 24px 4px" class="hint">Todo download vai direto para uma destas duas pastas, conforme o modo escolhido na tela inicial.</div>
+    ${pathSrv('dirAudio','Audio (modo Audio)')}
+    ${pathSrv('dirVideo','Video (modo Video)')}
+    <div class="divider"></div>
+    ${swSrv('subfolderByPlaylist','Subpasta por playlist','Desligado: tudo cai direto em mp3 ou mp4, sem pasta com o nome da lista')}
+    <div style="padding:14px 24px">
+      <button class="btn tonal" id="openAudioDir">${ic('open')} Abrir pasta de audio</button>
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.directory = (el)=>{
+  wireCommon(el);
+  el.querySelector('#openAudioDir').onclick = ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio));
+};
+
+SCREENS.network = () => `
+  ${bar('Rede')}
+  <div class="page-scroll">
+    ${numSrv('speedLimit','Limite de velocidade','0 = sem limite (KB/s)',256)}
+    <div class="divider"></div>
+    <div class="subtitle">Autenticacao</div>
+    <div style="padding:8px 24px 0;line-height:1.5" class="hint">
+      Para videos privados, com restricao de idade ou de membros, entre na sua conta em Configuracoes &gt; Conta.
+      O login fica salvo no navegador interno do app.
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.network = wireCommon;
+
+SCREENS.appearance = () => `
+  ${bar('Aparencia')}
+  <div class="page-scroll">
+    ${pickLocal('darkTheme','Tema',{dark:'Escuro',light:'Claro'})}
+    ${swLocal('dynamicColor','Cores dinamicas','Material You a partir do papel de parede (Android)')}
+    <div style="padding:12px 24px">
+      <div class="hint" style="margin-bottom:8px">Paleta</div>
+      <div style="display:flex;gap:8px">
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary)"></div>
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary-container)"></div>
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--tertiary)"></div>
+        <div style="flex:1;height:52px;border-radius:12px;background:var(--surface-container-high)"></div>
+      </div>
+    </div>
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.appearance = wireCommon;
+
+SCREENS.about = () => `
+  ${bar('Sobre')}
+  <div class="page-scroll">
+    <div style="padding:24px;text-align:center">
+      <div style="width:76px;height:76px;border-radius:22px;margin:0 auto 14px;background:linear-gradient(135deg,var(--primary),var(--tertiary));display:grid;place-items:center;color:#fff">${ic('download')}</div>
+      <div style="font-size:20px;font-weight:600">YouTubeDownloader</div>
+      <div class="hint" style="margin-top:4px">prototipo &middot; yt-dlp ${esc((state.srv&&state.srv.ytdlp)||'?')}</div>
+    </div>
+    ${actRow('info','Licenca','GPL-3.0 - Carlos Eduardo')}
+    ${actRow('link','Repositorio','github.com/caducosilva/YouTubeDownloader')}
+    ${actRow('heart','Creditos','yt-dlp, ffmpeg, Material 3')}
+    <div style="height:24px"></div>
+  </div>`;
+WIRE.about = wireCommon;
+
+/* ============================================================================
+   LINHAS
+   ============================================================================ */
 function bar(title){ return `<div class="topbar"><button class="icon-btn" data-back>${ic('back')}</button><div class="title">${title}</div></div>`; }
 function wireCommon(el){
-  el.querySelectorAll('[data-back]').forEach(b=>b.onclick=back);
+  el.querySelectorAll('[data-back]').forEach(b=> b.onclick = back);
+  el.querySelectorAll('[data-go]').forEach(b=> b.onclick = async()=>{
+    if(b.dataset.go==='account'){ await loadAuth(); await loadSpotify(); }
+    if(b.dataset.go==='server'){ await loadSync(); }
+    go(b.dataset.go);
+  });
+  el.querySelectorAll('[data-swsrv]').forEach(b=> b.onclick = async()=>{
+    const k=b.dataset.swsrv; await setCfg({[k]: !cfg()[k]});
+    b.querySelector('.sw').classList.toggle('on', !!cfg()[k]);
+  });
+  el.querySelectorAll('[data-swloc]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.swloc; state.localPrefs[k]=!state.localPrefs[k]; saveLocal();
+    b.querySelector('.sw').classList.toggle('on', state.localPrefs[k]);
+  });
+  el.querySelectorAll('[data-chipsrv]').forEach(b=> b.onclick = async()=>{
+    const [k,v]=b.dataset.chipsrv.split('|'); await setCfg({[k]:v}); paint('anim-in');
+  });
+  el.querySelectorAll('[data-numsrv]').forEach(b=> b.onclick = async()=>{
+    const [k,d]=b.dataset.numsrv.split('|');
+    await setCfg({[k]: Math.max(0,(cfg()[k]||0)+(+d))}); paint('anim-in');
+  });
+  el.querySelectorAll('[data-picksrv]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.picksrv, opts=JSON.parse(b.dataset.opts);
+    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
+      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${String(cfg()[k])===kk?'on':''}"></span>${vv}</div>`).join('')}
+      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = async()=>{ await setCfg({[k]:r.dataset.v}); closeScrim(); paint('anim-in'); });
+  });
+  el.querySelectorAll('[data-pickloc]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.pickloc, opts=JSON.parse(b.dataset.opts);
+    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
+      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${state.localPrefs[k]===kk?'on':''}"></span>${vv}</div>`).join('')}
+      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = ()=>{
+      state.localPrefs[k]=r.dataset.v; saveLocal(); closeScrim();
+      if(k==='darkTheme') setTheme(r.dataset.v);
+      paint('anim-in');
+    });
+  });
+  el.querySelectorAll('[data-pathsrv]').forEach(b=> b.onclick = ()=>{
+    const k=b.dataset.pathsrv;
+    const d = scrim(`<div class="dialog"><h3>Pasta de destino</h3>
+      <div class="tf" style="margin-top:4px"><input id="pv" value="${esc(cfg()[k])}"><label>Caminho</label></div>
+      <div class="actions"><button class="btn text" data-close>Cancelar</button><button class="btn" data-ok>Salvar</button></div></div>`);
+    d.querySelector('[data-close]').onclick = closeScrim;
+    d.querySelector('[data-ok]').onclick = async()=>{
+      const v=d.querySelector('#pv').value.trim(); closeScrim();
+      if(v){ await setCfg({[k]:v}); paint('anim-in'); toast('Pasta atualizada'); }
+    };
+    setTimeout(()=>d.querySelector('#pv').focus(),50);
+  });
 }
 window.refreshAccounts=async()=>{
   if(current()!=='account') return;
@@ -1299,6 +1665,28 @@ setInterval(refresh, 800);
 /* ============================================================================
    PAINEL LATERAL
    ============================================================================ */
+const ROUTES=[['home','Inicio'],['queue','Fila'],['tasks','Downloads'],['settings','Config'],['account','Conta'],['general','Geral'],['format','Formato'],['directory','Pasta'],['server','Servidor'],['network','Rede'],['appearance','Aparencia'],['about','Sobre']];
+const navRow=document.getElementById('navRow');
+navRow.innerHTML=ROUTES.map(([r,l])=>`<button class="pbtn" data-route="${r}">${l}</button>`).join('');
+navRow.querySelectorAll('.pbtn').forEach(b=> b.onclick=()=>{
+  state.stack = b.dataset.route==='home' ? ['home'] : ['home', b.dataset.route];
+  paint('anim-in');
+});
+document.querySelectorAll('[data-theme-btn]').forEach(b=> b.onclick=()=>setTheme(b.dataset.themeBtn));
+function setTheme(t){
+  state.localPrefs.theme=t; state.localPrefs.darkTheme=t; saveLocal();
+  document.documentElement.dataset.theme=t;
+  document.querySelectorAll('[data-theme-btn]').forEach(x=>x.classList.toggle('on', x.dataset.themeBtn===t));
+}
+function bindPanel(id, fn){ const b=document.getElementById(id); if(b) b.onclick=fn; }
+bindPanel('actOpenMp3', ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio)));
+bindPanel('actOpenMp4', ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirVideo)));
+bindPanel('actCancel', async()=>{ await post('/api/cancel'); toast('Cancelando download'); });
+bindPanel('actClearQueue', async()=>{ await post('/api/queue/clear'); await refresh(); toast('Fila limpa'); });
+
+const notes=document.getElementById('notes');
+if(notes){ notes.value=localStorage.getItem(LS+':notes')||''; notes.oninput=()=>localStorage.setItem(LS+':notes',notes.value); }
+
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){ if(document.querySelector('.scrim')) closeScrim(); else back(); }
 });

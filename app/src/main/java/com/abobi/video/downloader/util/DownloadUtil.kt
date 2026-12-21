@@ -29,6 +29,7 @@ import com.abobi.video.downloader.util.FileUtil.getCookiesFile
 import com.abobi.video.downloader.util.FileUtil.getExternalTempDir
 import com.abobi.video.downloader.util.FileUtil.getFileName
 import com.abobi.video.downloader.util.FileUtil.getSdcardTempDir
+import com.abobi.video.downloader.sync.SyncEngine
 import com.abobi.video.downloader.util.FileUtil.moveFilesToSdcard
 import com.abobi.video.downloader.util.PreferenceUtil.COOKIE_HEADER
 import com.abobi.video.downloader.util.PreferenceUtil.getBoolean
@@ -719,8 +720,36 @@ object DownloadUtil {
 
     }
 
+    /**
+     * Ponto único de saída de todos os downloads do app (WebUI, fila nativa, playlists, links
+     * rápidos e espelhos de TikTok/Instagram). Ao terminar com sucesso, entrega os arquivos à
+     * fila de envio ao servidor doméstico. A fila decide sozinha se está ativa; qualquer falha
+     * dela fica isolada aqui e nunca afeta o resultado do download.
+     */
     @CheckResult
     fun downloadVideo(
+        videoInfo: VideoInfo? = null,
+        playlistUrl: String = "",
+        playlistItem: Int = 0,
+        taskId: String,
+        downloadPreferences: DownloadPreferences,
+        progressCallback: ((Float, Long, String) -> Unit)?
+    ): Result<List<String>> {
+        val result = downloadVideoLocal(
+            videoInfo, playlistUrl, playlistItem, taskId, downloadPreferences, progressCallback,
+        )
+        result.onSuccess { paths ->
+            runCatching {
+                val spotify = SpotifyResolver.trackFor(videoInfo?.originalUrl ?: videoInfo?.webpageUrl) != null
+                val audio = downloadPreferences.extractAudio || spotify || videoInfo?.vcodec == "none"
+                SyncEngine.onDownloadFinished(paths, audio = audio, privateMode = downloadPreferences.privateMode)
+            }.onFailure { Log.w(TAG, "fila de envio ao servidor: ${it.message}") }
+        }
+        return result
+    }
+
+    @CheckResult
+    private fun downloadVideoLocal(
         videoInfo: VideoInfo? = null,
         playlistUrl: String = "",
         playlistItem: Int = 0,

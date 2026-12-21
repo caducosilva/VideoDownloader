@@ -1,0 +1,89 @@
+package com.abobi.video.downloader.sync
+
+import java.io.InputStream
+
+/** Arquivo local candidato ao envio (caminho comum ou URI de documento). */
+interface LocalFile {
+    val path: String
+
+    /** Nome do arquivo como o app o gravou (sem diretório). */
+    val displayName: String
+
+    /** Tamanho e data de modificação atuais; `null` se o arquivo não existe mais. */
+    fun snapshot(): LocalSnapshot?
+
+    fun open(): InputStream
+
+    /** Apaga a cópia local. Devolve true só se o arquivo deixou de existir. */
+    fun delete(): Boolean
+}
+
+interface LocalFiles {
+    fun resolve(path: String): LocalFile
+}
+
+/** Atualiza o índice de mídia do Android depois de apagar o arquivo. */
+fun interface MediaIndex {
+    fun forget(path: String)
+}
+
+/** Endereço base já validado, sem barra final. */
+data class Endpoint(val baseUrl: String) {
+    val secure: Boolean get() = baseUrl.startsWith("https://", ignoreCase = true)
+}
+
+data class UploadRequest(
+    val endpoint: Endpoint,
+    val token: String,
+    val category: SyncCategory,
+    val remoteName: String,
+    val size: Long,
+)
+
+/** Resultado do upload, com o SHA-256 dos bytes que de fato saíram do aparelho. */
+data class UploadOutcome(
+    val result: UploadResult,
+    val sentSha256: String?,
+    val sentBytes: Long,
+)
+
+sealed class PairResult {
+    data class Paired(val token: String) : PairResult()
+    data class Failed(val http: Int, val message: String, val credentialsWrong: Boolean) : PairResult()
+    data class Unreachable(val message: String) : PairResult()
+}
+
+data class HealthInfo(val ok: Boolean, val serverName: String?)
+
+enum class AuthCheck { OK, DENIED, UNREACHABLE }
+
+/**
+ * Contrato com o servidor doméstico (familia_server.py, porta 8099).
+ * A implementação real é [ServerClient]; os testes usam um falso.
+ */
+interface ServerApi {
+    suspend fun health(endpoint: Endpoint): HealthInfo?
+
+    suspend fun pair(
+        endpoint: Endpoint,
+        familyToken: String,
+        pin: String,
+        deviceId: String,
+        deviceName: String,
+    ): PairResult
+
+    suspend fun upload(
+        request: UploadRequest,
+        file: LocalFile,
+        onProgress: (sent: Long, total: Long) -> Unit,
+    ): UploadOutcome
+
+    /** Confere o token com uma chamada barata antes de enviar bytes. */
+    suspend fun checkAuth(endpoint: Endpoint, token: String): AuthCheck
+
+    /** Nomes já existentes na categoria (para escolher um nome livre). `null` se falhar. */
+    suspend fun listNames(endpoint: Endpoint, token: String, category: SyncCategory): List<String>?
+
+    /** Move para a quarentena do servidor um arquivo que acabamos de gravar e que não passou na conferência. */
+    suspend fun quarantine(endpoint: Endpoint, token: String, category: SyncCategory, rel: String): Boolean
+}

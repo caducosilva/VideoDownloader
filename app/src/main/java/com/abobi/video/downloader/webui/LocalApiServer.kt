@@ -247,6 +247,9 @@ class LocalApiServer(private val context: Context) {
 
             caminho.startsWith("/api/spotify/") -> spotifyRota(caminho, dados)
 
+            com.abobi.video.downloader.sync.SyncApi.handles(caminho) ->
+                com.abobi.video.downloader.sync.SyncApi.route(caminho, dados)
+
             else -> JSONObject().put("error", "rota desconhecida: $caminho")
         }
     }

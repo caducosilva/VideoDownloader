@@ -52,7 +52,7 @@ sealed class Version(
 val currentVersion: Version = Version.Stable(
     versionMajor = 1,
     versionMinor = 19,
-    versionPatch = 1,
+    versionPatch = 2,
 )
 
 val keystorePropertiesFile: File = rootProject.file("keystore.properties")
@@ -85,7 +85,7 @@ android {
         applicationId = "com.abobi.video.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20190100
+        versionCode = 20190200
 
         if (splitApks) {
             splits {
@@ -234,6 +234,9 @@ dependencies {
     // Network requests (OkHttp)
     implementation(libs.okhttp)
 
+    // Fila de envio ao servidor doméstico: agendamento durável com rede
+    implementation(libs.androidx.work.runtime.ktx)
+
     //YoutubeDl for Android (youtubedl-android)
     implementation(libs.bundles.youtubedlAndroid)
 
@@ -246,6 +249,7 @@ dependencies {
     //Unit testing libraries
     testImplementation(libs.junit4)
     testImplementation("org.json:json:20250517")
+    testImplementation(libs.kotlinx.coroutines.android)
     androidTestImplementation(libs.androidx.test.ext)
     androidTestImplementation(libs.androidx.test.espresso.core)
 //  androidTestImplementation(libs.androidx.compose.ui.test)
