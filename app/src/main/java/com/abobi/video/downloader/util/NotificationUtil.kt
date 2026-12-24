@@ -33,7 +33,7 @@ object NotificationUtil {
     private const val PROGRESS_INITIAL = 0
     private const val CHANNEL_ID = "download_notification"
     private const val SERVICE_CHANNEL_ID = "download_service"
-    private const val UPDATE_CHANNEL_ID = "app_update"
+    private const val UPDATE_CHANNEL_ID = "app_update_required"
     private const val NOTIFICATION_GROUP_ID = "seal.download.notification"
     const val DEFAULT_NOTIFICATION_ID = 100
     const val SERVICE_NOTIFICATION_ID = 123
@@ -63,19 +63,21 @@ object NotificationUtil {
         val updateChannel = NotificationChannel(
             UPDATE_CHANNEL_ID,
             context.getString(R.string.update_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.update_channel_description)
         }
         notificationManager.createNotificationChannelGroup(channelGroup)
         notificationManager.createNotificationChannel(channel)
         notificationManager.createNotificationChannel(serviceChannel)
+        // A importância de um canal existente não muda; por isso o canal antigo dá lugar a outro.
+        notificationManager.deleteNotificationChannel("app_update")
         notificationManager.createNotificationChannel(updateChannel)
     }
 
     /**
      * Posted when the GitHub release check finds a build newer than the installed one.
-     * Tapping it opens the app, where the existing update dialog handles download + install.
+     * Tapping it opens the app, which stays blocked until the update is installed.
      */
     fun notifyUpdateAvailable(versionName: String) {
         val launchIntent = context.packageManager
@@ -97,8 +99,9 @@ object NotificationUtil {
                     .bigText(context.getString(R.string.update_available_msg).format(versionName)),
             )
             .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .build()
         runCatching { notificationManager.notify(UPDATE_NOTIFICATION_ID, notification) }
             .onFailure { Log.w(TAG, "notifyUpdateAvailable: ${it.message}") }

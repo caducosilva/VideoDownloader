@@ -45,6 +45,9 @@ class RequestPolicyTest {
     @Test fun esperaCresceComTeto() {
         assertEquals(30_000L, RequestPolicy.retryDelayMs(1))
         assertEquals(60_000L, RequestPolicy.retryDelayMs(2))
-        assertEquals(1_800_000L, RequestPolicy.retryDelayMs(50))
+        assertEquals(240_000L, RequestPolicy.retryDelayMs(4))
+        // Nunca sai da fila sozinho: fica guardado e volta mais tarde.
+        assertEquals(RequestPolicy.PARKED_RETRY_MS, RequestPolicy.retryDelayMs(5))
+        assertEquals(RequestPolicy.PARKED_RETRY_MS, RequestPolicy.retryDelayMs(50))
     }
 }

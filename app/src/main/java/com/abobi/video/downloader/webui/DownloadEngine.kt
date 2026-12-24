@@ -159,7 +159,6 @@ class DownloadEngine private constructor(private val context: Context) {
         return JSONObject()
             .put("settings", settingsJson())
             .put("appVersion", appVersion)
-            .put("update", com.abobi.video.downloader.util.UpdateUtil.availableVersion)
             .put("queue", filaArray)
             .put("current", atual?.json() ?: JSONObject.NULL)
             .put("history", histArray)
@@ -331,7 +330,8 @@ class DownloadEngine private constructor(private val context: Context) {
                         media = media,
                     )
                 // Toque repetido no mesmo link não cria outro pedido.
-                if (fila.any { it.url == item.url && it.mode == item.mode }) continue
+                val mesma = mp3Key(item.url)
+                if (fila.any { it.mode == item.mode && mp3Key(it.url) == mesma }) continue
                 fila.add(item)
                 novos += item
             }
@@ -380,6 +380,33 @@ class DownloadEngine private constructor(private val context: Context) {
         cancelado.set(true)
         atual?.text = "Cancelando..."
         runCatching { YoutubeDL.getInstance().destroyProcessById(atual?.id ?: return) }
+    }
+
+    fun pending(): Int = synchronized(fila) { fila.size }
+
+    /** App aberto pela pessoa: tudo o que estava esperando tenta de novo agora, a começar pelo servidor. */
+    fun retryAll() {
+        synchronized(fila) {
+            val parados = fila.filter { it !== atual && it.nextAt > 0L }
+            parados.forEach {
+                it.nextAt = 0L
+                if (it.attempts >= RequestPolicy.MAX_LOCAL_ATTEMPTS) it.local = false
+            }
+            gravar(parados)
+        }
+        startQueue()
+    }
+
+    @Volatile private var avisadoEm = 0L
+
+    /** Mostra na notificação o que está baixando e quantos faltam. */
+    private fun avisar(item: Item) {
+        val agora = System.currentTimeMillis()
+        if (!SyncService.running || agora - avisadoEm < 1_500L) return
+        avisadoEm = agora
+        val depois = pending() - 1
+        val resto = if (depois > 0) " (mais $depois na fila)" else ""
+        SyncNotifications.updateProgress(context, "Baixando$resto: ${item.title}", item.progress.toLong(), 100)
     }
 
     /** Garante a fila andando. Devolve o trabalho em curso, ou `null` se não há nada a fazer. */
@@ -596,6 +623,7 @@ class DownloadEngine private constructor(private val context: Context) {
                     ) { progress, _, line ->
                         item.progress = progress.toDouble().coerceIn(0.0, 100.0)
                         item.text = line.take(120)
+                        avisar(item)
                         if (line.isNotBlank()) log(item.id, line.take(200))
                         if (progress >= 100f) item.status = "processing"
                     }.getOrThrow()
@@ -625,19 +653,23 @@ class DownloadEngine private constructor(private val context: Context) {
                 val motivo = downloadError(erro)
                 val semInternet = !temInternet()
                 if (!semInternet) item.attempts++
-                if (semInternet || item.attempts < RequestPolicy.MAX_LOCAL_ATTEMPTS) {
-                    item.url = linkOriginal // Spotify: procura de novo, com as tags
-                    item.status = "queued"
-                    item.progress = 0.0
-                    item.nextAt = System.currentTimeMillis() + if (semInternet) 60_000L else RequestPolicy.retryDelayMs(item.attempts)
-                    item.text = if (semInternet) "Sem internet; volta sozinho" else "Nova tentativa em instantes: $motivo"
-                    log(item.id, "[erro] $motivo")
-                    gravar(listOf(item))
-                    return
+                // Falha nunca tira o pedido da fila: só a pessoa remove.
+                val guardado = !semInternet && item.attempts >= RequestPolicy.MAX_LOCAL_ATTEMPTS
+                item.url = linkOriginal // Spotify: procura de novo, com as tags
+                item.status = "queued"
+                item.progress = 0.0
+                item.nextAt = System.currentTimeMillis() + if (semInternet) 60_000L else RequestPolicy.retryDelayMs(item.attempts)
+                item.text = when {
+                    semInternet -> "Sem internet; volta sozinho"
+                    guardado -> "Guardado para tentar mais tarde: $motivo"
+                    else -> "Nova tentativa em instantes: $motivo"
                 }
-                item.status = "error"
-                item.text = motivo
-                SyncNotifications.alert(context, "Não consegui baixar", "${item.title}: $motivo")
+                log(item.id, "[erro] $motivo")
+                gravar(listOf(item))
+                if (guardado && item.attempts == RequestPolicy.MAX_LOCAL_ATTEMPTS) {
+                    SyncNotifications.alert(context, "Ainda não consegui baixar", "${item.title}: $motivo. Ficou guardado na fila.")
+                }
+                return
             }
             log(item.id, "[erro] ${item.text}")
         }

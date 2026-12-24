@@ -59,11 +59,18 @@ import androidx.compose.foundation.layout.systemBars
 import com.abobi.video.downloader.ui.theme.SealTheme
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import android.view.View
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.abobi.video.downloader.util.UpdateUtil
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.abobi.video.downloader.update.AppUpdate
+import com.abobi.video.downloader.update.UpdateGate
+import com.abobi.video.downloader.util.UpdateUtil
 
 /**
  * A interface do app e exatamente a mesma que rodava no PC: o HTML fica em assets/webui e
@@ -72,7 +79,7 @@ import kotlinx.coroutines.withContext
 class WebUiActivity : ComponentActivity() {
 
     private lateinit var server: LocalApiServer
-    private var webView: WebView? = null
+    private var webView by mutableStateOf<WebView?>(null)
     private var webViewGeneration by mutableIntStateOf(0)
     private var showWebError by mutableStateOf(false)
     private var blankRecoveryAttempts = 0
@@ -81,7 +88,7 @@ class WebUiActivity : ComponentActivity() {
     @Volatile
     private var canGoBackInWeb = false
     private var lastBackPressTime = 0L
-    private val atualizando = AtomicBoolean(false)
+    private var instalacaoAberta = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -137,29 +144,6 @@ class WebUiActivity : ComponentActivity() {
         @JavascriptInterface
         fun sessionKey(): String = server.session
 
-        /** Baixa o instalador certo para este aparelho e abre a instalação; se falhar, abre o GitHub. */
-        @JavascriptInterface
-        fun updateApp() {
-            if (!atualizando.compareAndSet(false, true)) return
-            lifecycleScope.launch {
-                val ok = runCatching {
-                    val release = withContext(Dispatchers.IO) { UpdateUtil.checkForUpdate(applicationContext) }
-                        ?: return@runCatching false
-                    var pronto = false
-                    UpdateUtil.downloadApk(latestRelease = release).collect {
-                        if (it is UpdateUtil.DownloadStatus.Finished) pronto = true
-                    }
-                    if (pronto) UpdateUtil.installLatestApk()
-                    pronto
-                }.getOrDefault(false)
-                atualizando.set(false)
-                if (!ok) {
-                    val url = Uri.parse("https://github.com/caducosilva/VideoDownloader/releases/latest")
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
-                }
-            }
-        }
-
         /** O que ainda falta liberar para funcionar com o app fechado: "battery", "autostart" ou "". */
         @JavascriptInterface
         fun backgroundPending(): String = BackgroundAccess.pending(this@WebUiActivity)
@@ -202,13 +186,16 @@ class WebUiActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WebView.setWebContentsDebuggingEnabled(false)
+        AppUpdate.restore(this)
         server = LocalApiServer(applicationContext)
         val porta = server.start()
         val bridge = AndroidBridge()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (canGoBackInWeb) {
+                if (AppUpdate.required.value != null) {
+                    finish()
+                } else if (canGoBackInWeb) {
                     webView?.evaluateJavascript(
                         "(function(){ if (typeof window.handleAndroidBack === 'function') { return window.handleAndroidBack(); } return false; })();"
                     ) { result ->
@@ -289,12 +276,44 @@ class WebUiActivity : ComponentActivity() {
                                 }) { Text("Recarregar") }
                             }
                         }
+                        val update by AppUpdate.required.collectAsState()
+                        // Some com a página por baixo: sem toque, teclado nem leitor de tela nela.
+                        LaunchedEffect(update != null, webView, webViewGeneration) {
+                            webView?.visibility = if (update != null) View.INVISIBLE else View.VISIBLE
+                        }
+                        update?.let {
+                            LaunchedEffect(it.step == AppUpdate.Step.Ready) {
+                                if (it.step == AppUpdate.Step.Ready && !instalacaoAberta) {
+                                    instalacaoAberta = true
+                                    UpdateUtil.installLatestApk()
+                                }
+                            }
+                            UpdateGate(
+                                required = it,
+                                onInstall = { UpdateUtil.installLatestApk() },
+                                onRetry = { AppUpdate.retry(this@WebUiActivity) },
+                                onBrowser = {
+                                    val url = Uri.parse("https://github.com/caducosilva/VideoDownloader/releases/latest")
+                                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
         entregarLinkCompartilhado(intent)
         checkAndRequestPermissions()
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { DownloadEngine.get(applicationContext).retryAll() } }
+        // Ao voltar para o app e, com ele aberto, a cada minuto. O AppUpdate controla o intervalo real.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    AppUpdate.onForeground(applicationContext)
+                    delay(60_000L)
+                }
+            }
+        }
     }
 
     override fun onResume() {

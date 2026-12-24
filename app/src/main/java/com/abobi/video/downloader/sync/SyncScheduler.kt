@@ -17,6 +17,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.abobi.video.downloader.webui.DownloadEngine
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Agendamento durável da fila. O WorkManager (JobScheduler por baixo) sobrevive a reinício
@@ -90,12 +93,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     override suspend fun doWork(): Result {
         SyncEngine.init(applicationContext)
+        // Em paralelo: baixar a atualização não pode segurar a fila.
+        val update = CoroutineScope(Dispatchers.IO).launch {
+            runCatching { com.abobi.video.downloader.update.AppUpdate.onBackground(applicationContext) }
+        }
         // Tenta passar de 10 min (limite de jobs comuns). Em segundo plano o Android pode negar.
         runCatching { setForeground(getForegroundInfo()) }
         DownloadEngine.get(applicationContext).startQueue()?.join()
-        if (!SyncEngine.settings.enabled) return Result.success()
+        if (!SyncEngine.settings.enabled) {
+            update.join()
+            return Result.success()
+        }
         SyncEngine.reconcile(includeOld = false)
         SyncEngine.requestDrain().await()
+        update.join()
         return Result.success()
     }
 }

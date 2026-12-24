@@ -485,7 +485,6 @@ SCREENS.home = () => {
       <div class="hint" id="statusLine" style="margin-top:6px;display:none"></div>
     </div>
     <div class="section-pad" style="padding-top:20px">
-      <button id="newVersion" class="btn tonal" style="display:none;margin-bottom:10px"></button>
       <button id="allowBg" class="btn tonal" style="display:none;margin-bottom:10px"></button>
       <div id="offlineBox"></div>
       <div id="currentBox"></div>
@@ -560,10 +559,6 @@ function syncHome(){
   if(current()!=='home') return;
   const el = viewport.lastElementChild; if(!el||!el.querySelector('#urlInput')) return;
   const srv = state.srv;
-  const update=el.querySelector('#newVersion');
-  update.style.display=srv?.update?'flex':'none';
-  update.textContent='Atualizar o app ('+(srv?.update||'')+')';
-  update.onclick=()=>{ toast('Baixando a atualização. A instalação abre sozinha.'); window.AndroidBridge.updateApp(); };
   syncBackground();
   const cur = srv && srv.current;
   const active = !!cur;

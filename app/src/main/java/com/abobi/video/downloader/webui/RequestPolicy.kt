@@ -7,7 +7,9 @@ import com.abobi.video.downloader.sync.RemoteSubmit
 object RequestPolicy {
     /** Tempo sem resposta antes de o celular assumir um pedido que já estava no servidor. */
     const val SERVER_GRACE_MS = 120_000L
+    /** Depois disso o pedido continua guardado, mas só tenta de novo de tempos em tempos. */
     const val MAX_LOCAL_ATTEMPTS = 5
+    const val PARKED_RETRY_MS = 6 * 60 * 60_000L
     const val MAX_LOST_JOBS = 2
 
     sealed class Step {
@@ -38,5 +40,5 @@ object RequestPolicy {
     /** Servidor fora do ar: pedido novo vai já para o celular; o que estava lá espera a carência. */
     fun phoneTakesOver(jobId: String?, offlineForMs: Long): Boolean = jobId == null || offlineForMs >= SERVER_GRACE_MS
 
-    fun retryDelayMs(attempts: Int): Long = (30_000L shl (attempts - 1).coerceIn(0, 6)).coerceAtMost(1_800_000L)
+    fun retryDelayMs(attempts: Int): Long = if (attempts >= MAX_LOCAL_ATTEMPTS) PARKED_RETRY_MS else (30_000L shl (attempts - 1).coerceIn(0, 6)).coerceAtMost(1_800_000L)
 }

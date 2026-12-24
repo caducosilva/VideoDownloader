@@ -52,7 +52,7 @@ sealed class Version(
 val currentVersion: Version = Version.Stable(
     versionMajor = 1,
     versionMinor = 20,
-    versionPatch = 0,
+    versionPatch = 1,
 )
 
 val keystorePropertiesFile: File = rootProject.file("keystore.properties")
@@ -85,7 +85,7 @@ android {
         applicationId = "com.abobi.video.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20200000
+        versionCode = 20200100
 
         if (splitApks) {
             splits {

@@ -32,6 +32,16 @@ Use o app para conteúdos que você tem permissão para baixar. Os pedidos ficam
 - Tela de seleção com miniatura, título e canal reais de cada item
 - Suporta playlists privadas quando você está logado
 
+### Download rápido
+- No YouTube ou em outro app, toque em **Compartilhar** e escolha **Download rápido**
+- Escolha **Vídeo** ou **Música**: o link entra na fila sem abrir o app, e você pode mandar vários seguidos
+- Playlists, perfis e canais abrem o app, para você escolher os itens
+- Se a internet cair, o download falhar ou o celular reiniciar, o pedido continua guardado e volta a baixar sozinho
+
+### Atualização obrigatória
+- Quando sai uma versão nova, o app baixa a atualização sozinho e só volta a ser usado depois de atualizado
+- O Android sempre pede a sua confirmação para instalar
+
 ### Lista de espera
 - Botão no topo direito, com contador
 - Botão `+` que lê o link já copiado na área de transferência

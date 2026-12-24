@@ -31,9 +31,6 @@ import java.util.regex.Pattern
 
 object UpdateUtil {
 
-    @Volatile var availableVersion: String? = null
-        private set
-
     private const val OWNER = "caducosilva"
     private const val REPO = "VideoDownloader"
     private const val ARM64 = "arm64-v8a"
@@ -82,21 +79,48 @@ object UpdateUtil {
         }
 
 
-    private suspend fun getLatestRelease(): LatestRelease =
-        client.newCall(requestForReleases).execute().run {
-            val releaseList =
-                jsonFormat.decodeFromString<List<LatestRelease>>(this.body.string())
-            val latestRelease =
-                releaseList.filter { if (UPDATE_CHANNEL.getInt() == STABLE) it.name.toVersion() is Version.Stable else true }
-                    .maxByOrNull { it.name.toVersion() }
-                    ?: throw Exception("null response")
-            releaseList.sortedBy { it.name.toVersion() }.forEach {
-                Log.d(TAG, it.tagName.toString())
-            }
-            body.close()
-            latestRelease
+    private fun getLatestRelease(): LatestRelease =
+        runCatching { latestFromApi() }.getOrElse {
+            Log.w(TAG, "API do GitHub indisponível (${it.message}); usando a página da versão")
+            latestFromPage()
         }
 
+    private fun latestFromApi(): LatestRelease =
+        client.newCall(requestForReleases).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            jsonFormat.decodeFromString<List<LatestRelease>>(response.body.string())
+                .filter {
+                    it.draft != true && it.preRelease != true && it.name.toVersion() is Version.Stable &&
+                        it.assets.orEmpty().any { asset -> asset.name?.endsWith(".apk") == true }
+                }
+                .maxByOrNull { it.name.toVersion() } ?: error("nenhuma versão publicada")
+        }
+
+    /**
+     * A API aceita 60 consultas por hora por endereço de internet, dividido com outras pessoas
+     * na rede móvel. A página pública não tem esse limite e redireciona para a última versão.
+     */
+    private fun latestFromPage(): LatestRelease {
+        val request = Request.Builder().head()
+            .url("https://github.com/${OWNER}/${REPO}/releases/latest").build()
+        return client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            releaseFromTag(response.request.url.pathSegments.last())
+        }
+    }
+
+    internal fun releaseFromTag(tag: String): LatestRelease {
+        require(Regex("""v\d+\.\d+\.\d+""").matches(tag)) { "endereço inesperado: $tag" }
+        val version = tag.removePrefix("v")
+        return LatestRelease(
+            tagName = tag,
+            name = "$REPO $version",
+            assets = listOf(ARM64, ARM32, X64, X86, "universal").map {
+                val file = "$REPO-$version-$it-release.apk"
+                AssetsItem(name = file, browserDownloadUrl = "https://github.com/$OWNER/$REPO/releases/download/$tag/$file")
+            },
+        )
+    }
 
     suspend fun checkForUpdate(context: Context = App.context): LatestRelease? {
         val currentVersion = context.getCurrentVersion()
@@ -105,28 +129,6 @@ object UpdateUtil {
         return if (currentVersion < latestVersion) latestRelease
         else null
     }
-
-    /**
-     * Background release check for app start: posts a notification when GitHub has a build
-     * newer than the installed one, so a new release is noticed without opening Settings.
-     * Silent on no network, no update, or API failure.
-     */
-    suspend fun checkForUpdateAndNotify(context: Context = App.context) =
-        withContext(Dispatchers.IO) {
-            if (!PreferenceUtil.isAutoUpdateEnabled()) return@withContext
-            if (!PreferenceUtil.isNetworkAvailableForDownload()) return@withContext
-            runCatching {
-                val release = checkForUpdate(context)
-                availableVersion = release?.name
-                if (release == null) {
-                    NotificationUtil.cancelUpdateNotification()
-                } else {
-                    val versionName = release.name ?: release.tagName ?: return@runCatching
-                    Log.d(TAG, "checkForUpdateAndNotify: newer release $versionName")
-                    NotificationUtil.notifyUpdateAvailable(versionName)
-                }
-            }.onFailure { Log.d(TAG, "checkForUpdateAndNotify: ${it.message}") }
-        }
 
     private fun Context.getCurrentVersion(): Version =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -192,13 +194,17 @@ object UpdateUtil {
         val preferredArch = abiList.firstOrNull() ?: ARM64
 
         val targetUrl = (
-            latestRelease.assets?.find { it.name?.contains(preferredArch) == true && it.name.endsWith(".apk") }
+            latestRelease.assets?.find { it.name?.contains("-$preferredArch-") == true && it.name.endsWith(".apk") }
                 ?: latestRelease.assets?.find { it.name?.contains("universal") == true && it.name.endsWith(".apk") }
                 ?: latestRelease.assets?.find { it.name?.endsWith(".apk") == true }
             )?.browserDownloadUrl ?: return@withContext emptyFlow()
         val request = Request.Builder().url(targetUrl).build()
         try {
             val response = client.newCall(request).execute()
+            if (!response.isSuccessful) {
+                response.close()
+                return@withContext emptyFlow()
+            }
             val responseBody = response.body
             return@withContext responseBody.downloadFileWithProgress(context.getLatestApk())
         } catch (e: Exception) {
@@ -212,10 +218,11 @@ object UpdateUtil {
         emit(DownloadStatus.Progress(0))
 
         var deleteFile = true
+        val partial = File(saveFile.path + ".part")
 
         try {
             byteStream().use { inputStream ->
-                saveFile.outputStream().use { outputStream ->
+                partial.outputStream().use { outputStream ->
                     val totalBytes = contentLength()
                     val data = ByteArray(8_192)
                     var progressBytes = 0L
@@ -243,10 +250,12 @@ object UpdateUtil {
                 }
             }
 
+            saveFile.delete()
+            check(partial.renameTo(saveFile)) { "could not save apk" }
             emit(DownloadStatus.Finished(saveFile))
         } finally {
             if (deleteFile) {
-                saveFile.delete()
+                partial.delete()
             }
         }
     }.flowOn(Dispatchers.IO).distinctUntilChanged()

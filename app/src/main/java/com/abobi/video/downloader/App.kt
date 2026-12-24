@@ -96,8 +96,6 @@ class App : Application() {
                 UpdateUtil.deleteOutdatedApk()
                 // Limpa historico deixado por versoes anteriores do app.
                 DatabaseUtil.purgeDownloadHistory()
-                // Notify (not just the in-app dialog) when GitHub has a newer release.
-                UpdateUtil.checkForUpdateAndNotify()
             } catch (th: Throwable) {
                 withContext(Dispatchers.Main) {
                     startCrashReportActivity(th)
