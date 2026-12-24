@@ -41,6 +41,11 @@ object SyncEngine {
 
     @Volatile private var lastKickAt = 0L
 
+    /** Há download em andamento: o serviço em primeiro plano continua no ar. */
+    @Volatile var downloading = false
+
+    suspend fun connect(): Pair<Endpoint, String>? = runCatching { core.connect() }.getOrNull()
+
     /** Progresso do arquivo em envio, para a tela. */
     data class Progress(val name: String, val sent: Long, val total: Long)
     @Volatile var progress: Progress? = null
@@ -89,6 +94,8 @@ object SyncEngine {
             val recovered = store.recoverInterrupted(System.currentTimeMillis())
             if (recovered > 0) Log.i(TAG, "$recovered envio(s) interrompido(s) voltaram para a fila")
             refreshStateCache()
+            // O que for baixado antes de conectar também segue para o servidor depois.
+            if (settings.enabledSince == 0L) settings.enabledSince = System.currentTimeMillis()
             if (settings.enabled) {
                 SyncScheduler.ensurePeriodic(app)
                 reconcile(includeOld = false)
@@ -168,7 +175,7 @@ object SyncEngine {
         when (report.link) {
             LinkState.AUTH_REQUIRED -> SyncNotifications.alert(
                 app, "Reconecte ao servidor",
-                "A sessão com o servidor expirou. Abra o app, vá em Configurações > Servidor e refaça o pareamento. Os arquivos continuam no celular.",
+                "O acesso deste celular ao servidor expirou. Conecte de novo pelo KA Família. Os arquivos continuam no celular.",
             )
             LinkState.ONLINE, LinkState.IDLE -> {
                 val problems = (counts[SyncState.REJECTED] ?: 0) + (counts[SyncState.DUPLICATE_UNPROVEN] ?: 0) + (counts[SyncState.MISSING] ?: 0)
@@ -177,13 +184,13 @@ object SyncEngine {
             else -> Unit
         }
         report.retryAt?.let { SyncScheduler.scheduleRetry(app, it) }
-        if (!store.hasReady(System.currentTimeMillis())) SyncService.requestStop()
+        if (!store.hasReady(System.currentTimeMillis()) && !downloading) SyncService.requestStop()
     }
 
     // ------------------------------------------------------------------ entrada de arquivos
     /** Registra arquivos que acabaram de ser baixados. Nunca bloqueia nem lança. */
     fun onDownloadFinished(paths: List<String>, audio: Boolean?, privateMode: Boolean) {
-        if (!initialized.get() || privateMode || !settings.enabled || paths.isEmpty()) return
+        if (!initialized.get() || privateMode || paths.isEmpty()) return
         scope.launch {
             runCatching {
                 var added = 0

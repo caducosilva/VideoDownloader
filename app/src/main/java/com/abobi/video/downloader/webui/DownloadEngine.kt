@@ -13,13 +13,22 @@ import com.abobi.video.downloader.util.PlaylistResult
 import com.abobi.video.downloader.util.SpotifyResolver
 import com.abobi.video.downloader.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
+import android.net.ConnectivityManager
+import com.abobi.video.downloader.sync.DownloadRequest
+import com.abobi.video.downloader.sync.Endpoint
+import com.abobi.video.downloader.sync.RemoteStatus
+import com.abobi.video.downloader.sync.SyncDatabase
+import com.abobi.video.downloader.sync.SyncEngine
+import com.abobi.video.downloader.sync.SyncNotifications
+import com.abobi.video.downloader.sync.SyncScheduler
+import com.abobi.video.downloader.sync.SyncService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,17 +38,24 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Mesma logica do server.py do prototipo, agora em Kotlin e usando o yt-dlp embarcado.
- * Fila sequencial com histórico de MP3 em SQLite.
+ * A fila fica gravada no banco. O servidor baixa; o celular só assume quando ele está fora do ar,
+ * recusa o link ou falha (ex.: conteúdo que exige as contas deste aparelho).
  */
-class DownloadEngine(private val context: Context) {
+class DownloadEngine private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "DownloadEngine"
         private const val PREFS = "webui_settings"
+
+        @Volatile private var instance: DownloadEngine? = null
+
+        /** Uma só fila por processo: a tela e o trabalho em segundo plano usam a mesma. */
+        fun get(context: Context): DownloadEngine = instance ?: synchronized(this) {
+            instance ?: DownloadEngine(context.applicationContext).also { instance = it }
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mutex = Mutex()
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     internal val spotify = SpotifyAccount(context)
@@ -52,7 +68,19 @@ class DownloadEngine(private val context: Context) {
     private val logs = ConcurrentHashMap<String, MutableList<String>>()
     private var atual: Item? = null
     private val cancelado = AtomicBoolean(false)
-    private val rodando = AtomicBoolean(false)
+    private val dao by lazy { SyncDatabase.get(context).requests() }
+    private val trava = Any()
+    @Volatile private var trabalho: Job? = null
+    @Volatile private var semServidorDesde = 0L
+
+    init {
+        runCatching {
+            // O Room recusa leitura na linha principal, e a tela pode ser a primeira a criar o motor.
+            runBlocking(Dispatchers.IO) { dao.all() }.forEach { row ->
+                runCatching { Item.restore(JSONObject(row.payload)) }.onSuccess { fila.add(it) }.onFailure { Log.w(TAG, "pedido ilegível na fila: ${row.id}") }
+            }
+        }.onFailure { Log.w(TAG, "fila gravada indisponível: ${it.message}") }
+    }
 
     data class Item(
         val id: String = UUID.randomUUID().toString().take(10),
@@ -69,7 +97,35 @@ class DownloadEngine(private val context: Context) {
         var progress: Double = 0.0,
         var text: String = "",
         var file: String? = null,
+        /** Pedido em andamento no servidor. */
+        var jobId: String? = null,
+        /** O servidor não conseguiu: este item é do celular. */
+        var local: Boolean = false,
+        var attempts: Int = 0,
+        var lostJobs: Int = 0,
+        var nextAt: Long = 0,
+        var media: InstagramProfile.Media? = null,
     ) {
+        fun save(): JSONObject = JSONObject()
+            .put("id", id).put("url", url).put("title", title).put("uploader", uploader)
+            .put("duration", duration).put("thumbnail", thumbnail).put("mode", mode)
+            .put("playlistTitle", playlistTitle).put("album", album).put("jobId", jobId)
+            .put("local", local).put("attempts", attempts).put("lostJobs", lostJobs).put("nextAt", nextAt).put("text", text)
+            .apply { media?.let { put("media", JSONObject().put("name", it.name).put("url", it.url).put("ext", it.ext)) } }
+
+        companion object {
+            private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
+
+            fun restore(o: JSONObject) = Item(
+                id = o.getString("id"), url = o.getString("url"), title = o.optString("title"),
+                uploader = o.optString("uploader"), duration = o.optString("duration"), thumbnail = o.text("thumbnail"),
+                mode = o.optString("mode", "video"), playlistTitle = o.text("playlistTitle"), album = o.text("album"),
+                text = o.optString("text"), jobId = o.text("jobId"), local = o.optBoolean("local"),
+                attempts = o.optInt("attempts"), lostJobs = o.optInt("lostJobs"), nextAt = o.optLong("nextAt"),
+                media = o.optJSONObject("media")?.let { InstagramProfile.Media(it.getString("name"), it.getString("url"), it.getString("ext")) },
+            )
+        }
+
         fun json(): JSONObject = JSONObject()
             .put("id", id).put("url", url).put("title", title)
             .put("uploader", uploader).put("duration", duration)
@@ -77,6 +133,7 @@ class DownloadEngine(private val context: Context) {
             .put("size", size).put("mode", mode).put("status", status)
             .put("progress", progress).put("text", text)
             .put("file", file ?: JSONObject.NULL)
+            .put("server", jobId != null)
             .put("sync", com.abobi.video.downloader.sync.SyncEngine.syncStateOf(file) ?: JSONObject.NULL)
     }
 
@@ -95,7 +152,8 @@ class DownloadEngine(private val context: Context) {
     // ------------------------------------------------------------------ estado
     fun stateJson(): JSONObject {
         val filaArray = JSONArray()
-        synchronized(fila) { fila.forEach { filaArray.put(it.json()) } }
+        val agora = atual
+        synchronized(fila) { fila.filter { it !== agora }.forEach { filaArray.put(it.json()) } }
         val histArray = JSONArray()
         synchronized(historico) { historico.forEach { histArray.put(it.json()) } }
         return JSONObject()
@@ -105,7 +163,7 @@ class DownloadEngine(private val context: Context) {
             .put("queue", filaArray)
             .put("current", atual?.json() ?: JSONObject.NULL)
             .put("history", histArray)
-            .put("running", rodando.get())
+            .put("running", trabalho?.isActive == true)
             .put("ytdlp", runCatching { YoutubeDL.getInstance().version(context) }.getOrNull() ?: "?")
     }
 
@@ -248,10 +306,8 @@ class DownloadEngine(private val context: Context) {
         .put("size", "").put("views", JSONObject.NULL)
 
     // ------------------------------------------------------------------ fila
-    private val queuedMedia = ConcurrentHashMap<String, InstagramProfile.Media>()
-
     fun enqueue(entradas: JSONArray, modo: String?, tituloPlaylist: String?): Int {
-        var quantos = 0
+        val novos = mutableListOf<Item>()
         synchronized(fila) {
             for (i in 0 until entradas.length()) {
                 val e = entradas.optJSONObject(i) ?: continue
@@ -272,64 +328,180 @@ class DownloadEngine(private val context: Context) {
                         },
                         playlistTitle = tituloPlaylist,
                         album = e.optString("album").ifBlank { null },
+                        media = media,
                     )
-                if (media != null) queuedMedia[item.id] = media
+                // Toque repetido no mesmo link não cria outro pedido.
+                if (fila.any { it.url == item.url && it.mode == item.mode }) continue
                 fila.add(item)
-                quantos++
+                novos += item
             }
+            gravar(novos)
         }
+        SyncScheduler.ensurePeriodic(context)
+        SyncScheduler.enqueueInsurance(context)
         startQueue()
-        return quantos
+        return novos.size
     }
 
+    private fun gravar(itens: Collection<Item>) {
+        if (itens.isEmpty()) return
+        synchronized(fila) {
+            dao.save(itens.mapNotNull { item ->
+                val i = fila.indexOf(item)
+                if (i < 0) null else DownloadRequest(item.id, i.toLong(), item.save().toString())
+            })
+        }
+    }
+
+    private fun tirar(item: Item) = synchronized(fila) {
+        fila.removeAll { it.id == item.id }
+        dao.delete(item.id)
+    }
+
+    private fun naFila(item: Item) = synchronized(fila) { fila.any { it === item } }
+
     fun removeFromQueue(id: String) = synchronized(fila) {
-        queuedMedia.remove(id)
-        fila.removeAll { it.id == id }
+        fila.firstOrNull { it.id == id && it !== atual }?.let(::tirar)
     }
 
     fun moveUp(id: String) = synchronized(fila) {
         val i = fila.indexOfFirst { it.id == id }
         if (i > 0) {
-            val item = fila.removeAt(i)
-            fila.add(i - 1, item)
+            fila.add(i - 1, fila.removeAt(i))
+            gravar(fila.toList())
         }
     }
 
-    fun clearQueue() = synchronized(fila) { fila.forEach { queuedMedia.remove(it.id) }; fila.clear() }
+    fun clearQueue() = synchronized(fila) { fila.filter { it !== atual }.forEach(::tirar) }
 
     fun clearHistory() = synchronized(historico) { historico.clear() }
 
     fun cancel() {
         cancelado.set(true)
+        atual?.text = "Cancelando..."
         runCatching { YoutubeDL.getInstance().destroyProcessById(atual?.id ?: return) }
     }
 
-    fun startQueue() {
-        if (rodando.getAndSet(true)) return
+    /** Garante a fila andando. Devolve o trabalho em curso, ou `null` se não há nada a fazer. */
+    fun startQueue(): Job? = synchronized(trava) {
+        trabalho?.takeIf { it.isActive }?.let { return it }
+        if (synchronized(fila) { fila.isEmpty() }) return null
+        SyncEngine.downloading = true
+        SyncService.tryStart(context)
         scope.launch {
+            var proxima: Long? = null
             try {
-                while (true) {
-                    val proximo = synchronized(fila) { fila.removeFirstOrNull() } ?: break
-                    mutex.withLock { atual = proximo }
-                    baixar(proximo)
-                }
+                proxima = andar()
+            } catch (e: Exception) {
+                Log.e(TAG, "falha na fila de downloads", e)
+                proxima = System.currentTimeMillis() + 60_000L
             } finally {
                 atual = null
-                rodando.set(false)
-                if (synchronized(fila) { fila.isNotEmpty() }) startQueue()
+                synchronized(trava) { trabalho = null }
+                SyncEngine.downloading = false
+                if (!SyncEngine.isBusy()) SyncService.requestStop()
+                val quando = proxima
+                if (quando != null) SyncScheduler.scheduleRetry(context, quando)
+                else if (synchronized(fila) { fila.isNotEmpty() }) startQueue()
+            }
+        }.also { trabalho = it }
+    }
+
+    /** Anda a fila até esvaziar. Devolve quando tentar de novo, ou `null` se terminou. */
+    private suspend fun andar(): Long? {
+        val inicio = System.currentTimeMillis()
+        while (true) {
+            val itens = synchronized(fila) { fila.toList() }
+            if (itens.isEmpty()) return null
+            val doServidor = itens.filter { !it.local && RequestPolicy.serverCan(it.url) }
+            val noCelular = itens.filterNot { it in doServidor }.toMutableList()
+            if (doServidor.isNotEmpty()) {
+                val conexao = SyncEngine.connect()
+                if (conexao == null) {
+                    val agora = System.currentTimeMillis()
+                    if (semServidorDesde == 0L) semServidorDesde = agora
+                    noCelular += doServidor.filter { RequestPolicy.phoneTakesOver(it.jobId, agora - semServidorDesde) }
+                } else {
+                    semServidorDesde = 0L
+                    doServidor.forEach { noServidor(it, conexao.first, conexao.second) }
+                    noCelular += doServidor.filter { it.local }
+                }
+            }
+            val agora = System.currentTimeMillis()
+            val proximo = noCelular.filter { naFila(it) && it.nextAt <= agora }.minByOrNull { itens.indexOf(it) }
+            if (proximo != null) {
+                atual = proximo
+                baixar(proximo)
+                atual = null
+                continue
+            }
+            val restantes = synchronized(fila) { fila.toList() }
+            if (restantes.isEmpty()) return null
+            if (restantes.none { it.jobId != null && !it.local }) {
+                // Só há itens em espera: libera o processo e volta na hora marcada.
+                return restantes.minOf { it.nextAt }.coerceAtLeast(agora + 5_000L)
+            }
+            delay(if (agora - inicio < 120_000L) 3_000L else 10_000L)
+        }
+    }
+
+    private suspend fun noServidor(item: Item, endpoint: Endpoint, token: String) {
+        if (!naFila(item)) return
+        val job = item.jobId
+        val passo = if (job == null) {
+            val r = SyncEngine.api.requestDownload(endpoint, token, item.url, item.mode == "audio")
+            log(item.id, "[servidor] $r")
+            RequestPolicy.afterSubmit(r)
+        } else {
+            val r = SyncEngine.api.downloadStatus(endpoint, token, job)
+            if (r is RemoteStatus.Missing) item.lostJobs++
+            if (r is RemoteStatus.Failed) log(item.id, "[servidor] ${r.message}")
+            if (r is RemoteStatus.Running) item.text = if (r.waiting) "Na fila do servidor" else "Servidor baixando"
+            RequestPolicy.afterStatus(job, r, item.lostJobs)
+        }
+        when (passo) {
+            is RequestPolicy.Step.Server -> if (passo.jobId != job) {
+                item.jobId = passo.jobId
+                item.text = "Na fila do servidor"
+                gravar(listOf(item))
+            }
+            RequestPolicy.Step.Phone -> {
+                item.jobId = null
+                item.local = true
+                item.text = "O servidor não conseguiu; o celular vai baixar"
+                gravar(listOf(item))
+            }
+            is RequestPolicy.Step.Finished -> {
+                if (passo.title.isNotBlank()) item.title = passo.title
+                item.status = "done"
+                item.progress = 100.0
+                item.text = "Salvo no servidor"
+                log(item.id, "[ok] salvo no servidor")
+                concluir(item)
             }
         }
     }
 
+    private fun concluir(item: Item) {
+        tirar(item)
+        synchronized(historico) {
+            historico.add(0, item)
+            while (historico.size > 30) logs.remove(historico.removeAt(historico.size - 1).id)
+        }
+    }
+
+    private fun temInternet(): Boolean = context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+
     // ------------------------------------------------------------------ download
     private suspend fun baixar(item: Item) {
         cancelado.set(false)
+        val linkOriginal = item.url
         item.status = "starting"
         item.text = "Obtendo informacoes..."
         log(item.id, "[inicio] ${item.url}")
 
         runCatching {
-            val media = queuedMedia.remove(item.id)
+            val media = item.media
             if (media != null) {
                 item.status = "downloading"
                 val dir = if (media.ext == "mp4") File(App.videoDownloadDir)
@@ -402,13 +574,14 @@ class DownloadEngine(private val context: Context) {
                 embedMetadata = true,
             )
 
+            item.text = "Obtendo informacoes..."
             var downloaded: List<String>? = null
             var failure: Exception? = null
             for (url in candidates) {
                 if (cancelado.get()) break
                 try {
                     if (spotifyTrack != null) log(item.id, "[Spotify] ${spotifyTrack.displayName} → $url")
-                    val info = DownloadUtil.fetchVideoInfoFromUrl(url, preferences = preferences).getOrThrow()
+                    val info = DownloadUtil.fetchVideoInfoFromUrl(url, preferences = preferences, processId = item.id).getOrThrow()
                     if (cancelado.get()) break
                     item.title = spotifyTrack?.displayName ?: info.title
                     item.uploader = info.uploader.orEmpty()
@@ -445,17 +618,30 @@ class DownloadEngine(private val context: Context) {
             item.text = "Concluido"
             log(item.id, "[ok] ${item.file}")
         }.onFailure { erro ->
-            val foiCancelado = cancelado.get()
-            item.status = if (foiCancelado) "cancelled" else "error"
-            item.text = if (foiCancelado) "Cancelado" else downloadError(erro)
+            if (cancelado.get()) {
+                item.status = "cancelled"
+                item.text = "Cancelado"
+            } else {
+                val motivo = downloadError(erro)
+                val semInternet = !temInternet()
+                if (!semInternet) item.attempts++
+                if (semInternet || item.attempts < RequestPolicy.MAX_LOCAL_ATTEMPTS) {
+                    item.url = linkOriginal // Spotify: procura de novo, com as tags
+                    item.status = "queued"
+                    item.progress = 0.0
+                    item.nextAt = System.currentTimeMillis() + if (semInternet) 60_000L else RequestPolicy.retryDelayMs(item.attempts)
+                    item.text = if (semInternet) "Sem internet; volta sozinho" else "Nova tentativa em instantes: $motivo"
+                    log(item.id, "[erro] $motivo")
+                    gravar(listOf(item))
+                    return
+                }
+                item.status = "error"
+                item.text = motivo
+                SyncNotifications.alert(context, "Não consegui baixar", "${item.title}: $motivo")
+            }
             log(item.id, "[erro] ${item.text}")
         }
-
-        synchronized(historico) {
-            historico.add(0, item)
-            while (historico.size > 30) logs.remove(historico.removeAt(historico.size - 1).id)
-        }
-        mutex.withLock { atual = null }
+        concluir(item)
     }
 
     private fun downloadError(error: Throwable): String {

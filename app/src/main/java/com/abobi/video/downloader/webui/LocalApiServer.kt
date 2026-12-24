@@ -32,19 +32,31 @@ class LocalApiServer(private val context: Context) {
 
     companion object {
         private const val TAG = "LocalApiServer"
+        /** O segundo só é usado onde o primeiro é desviado para fora do Android (caso do WSA). */
+        private val HOSTS = listOf("127.0.0.1", "127.0.0.2")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val session = java.util.UUID.randomUUID().toString()
-    private val engine = DownloadEngine(context)
+    private val engine = DownloadEngine.get(context)
     private var server: ServerSocket? = null
 
     var port: Int = 0
         private set
 
+    var host: String = HOSTS.first()
+        private set
+
     fun start(): Int {
         if (server != null) return port
-        val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        var socket = open(HOSTS.first())
+        if (!reachable(socket)) {
+            runCatching { open(HOSTS.last()) }.getOrNull()?.let {
+                runCatching { socket.close() }
+                socket = it
+                host = HOSTS.last()
+            }
+        }
         server = socket
         port = socket.localPort
         scope.launch {
@@ -53,8 +65,21 @@ class LocalApiServer(private val context: Context) {
                 scope.launch { runCatching { handle(client) }.onFailure { Log.w(TAG, "erro: ${it.message}") } }
             }
         }
-        Log.d(TAG, "servindo em http://127.0.0.1:$port")
+        Log.d(TAG, "servindo em http://$host:$port")
         return port
+    }
+
+    private fun open(address: String) = ServerSocket(0, 8, InetAddress.getByName(address))
+
+    /** Conecta em si mesmo, fora da linha principal, para saber se o endereço chega aqui. */
+    private fun reachable(socket: ServerSocket): Boolean {
+        val ok = java.util.concurrent.atomic.AtomicBoolean(false)
+        val check = Thread {
+            runCatching { Socket().use { it.connect(socket.localSocketAddress, 400) } }.onSuccess { ok.set(true) }
+        }
+        check.start()
+        check.join(600)
+        return ok.get()
     }
 
     fun stop() {

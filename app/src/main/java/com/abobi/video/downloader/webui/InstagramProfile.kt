@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-internal object InstagramProfile {
+object InstagramProfile {
     private const val HOST = "https://www.instagram.com"
     data class Media(val name: String, val url: String, val ext: String)
     data class Profile(val media: List<Media>, val warnings: List<String>)

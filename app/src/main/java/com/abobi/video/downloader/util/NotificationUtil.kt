@@ -138,7 +138,7 @@ object NotificationUtil {
         val openApp = PendingIntent.getActivity(
             context.applicationContext,
             notificationId + 1,
-            Intent(context.applicationContext, com.abobi.video.downloader.MainActivity::class.java),
+            Intent(context.applicationContext, com.abobi.video.downloader.webui.WebUiActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 

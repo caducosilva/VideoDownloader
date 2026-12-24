@@ -57,6 +57,26 @@ data class HealthInfo(val ok: Boolean, val serverName: String?)
 
 enum class AuthCheck { OK, DENIED, UNREACHABLE }
 
+data class FamilyProfile(val id: String, val name: String, val hasPin: Boolean)
+
+/** Resposta ao pedido "servidor, baixe este link". */
+sealed class RemoteSubmit {
+    data class Accepted(val jobId: String) : RemoteSubmit()
+    /** O servidor não aceita este link: o celular baixa. */
+    data class Refused(val message: String) : RemoteSubmit()
+    data object Unavailable : RemoteSubmit()
+}
+
+/** Andamento de um pedido feito ao servidor. */
+sealed class RemoteStatus {
+    data class Running(val waiting: Boolean) : RemoteStatus()
+    data class Done(val title: String) : RemoteStatus()
+    data class Failed(val message: String) : RemoteStatus()
+    /** O servidor reiniciou e esqueceu o pedido. */
+    data object Missing : RemoteStatus()
+    data object Unavailable : RemoteStatus()
+}
+
 /**
  * Contrato com o servidor doméstico (familia_server.py, porta 8099).
  * A implementação real é [ServerClient]; os testes usam um falso.
@@ -64,9 +84,17 @@ enum class AuthCheck { OK, DENIED, UNREACHABLE }
 interface ServerApi {
     suspend fun health(endpoint: Endpoint): HealthInfo?
 
+    /** Pessoas da família cadastradas. `null` se o servidor não respondeu ou recusou o token. */
+    suspend fun profiles(endpoint: Endpoint, familyToken: String): List<FamilyProfile>?
+
+    suspend fun requestDownload(endpoint: Endpoint, token: String, url: String, audio: Boolean): RemoteSubmit
+
+    suspend fun downloadStatus(endpoint: Endpoint, token: String, jobId: String): RemoteStatus
+
     suspend fun pair(
         endpoint: Endpoint,
         familyToken: String,
+        profileId: String,
         pin: String,
         deviceId: String,
         deviceName: String,

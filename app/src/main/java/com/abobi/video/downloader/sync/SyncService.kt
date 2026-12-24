@@ -44,7 +44,7 @@ object SyncNotifications {
         ensureChannels(context)
         val b = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_seal)
-            .setContentTitle("Enviando ao servidor")
+            .setContentTitle("Video Downloader")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -98,7 +98,7 @@ class SyncService : Service() {
     }
 
     private fun promote() {
-        val notification = SyncNotifications.progress(this, "Preparando envio...")
+        val notification = SyncNotifications.progress(this, "Baixando e enviando ao servidor...")
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(SyncNotifications.ID_PROGRESS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {

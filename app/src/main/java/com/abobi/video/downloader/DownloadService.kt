@@ -52,7 +52,7 @@ class DownloadService : Service() {
             val pendingIntent = PendingIntent.getActivity(
                 this,
                 0,
-                Intent(this, MainActivity::class.java),
+                Intent(this, com.abobi.video.downloader.webui.WebUiActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val notification = NotificationUtil.makeServiceNotification(pendingIntent)
@@ -74,7 +74,7 @@ class DownloadService : Service() {
                     PendingIntent.getActivity(
                         this,
                         0,
-                        Intent(this, MainActivity::class.java),
+                        Intent(this, com.abobi.video.downloader.webui.WebUiActivity::class.java),
                         PendingIntent.FLAG_IMMUTABLE,
                     ),
                 )

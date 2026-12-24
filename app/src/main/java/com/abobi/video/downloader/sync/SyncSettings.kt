@@ -63,22 +63,13 @@ class SyncSettings(context: Context) : SecretStore {
     private val secrets: SharedPreferences = context.applicationContext
         .getSharedPreferences("sync_secrets", Context.MODE_PRIVATE)
 
-    var enabled: Boolean
-        get() = prefs.getBoolean("enabled", false)
-        set(v) {
-            if (v && !prefs.getBoolean("enabled", false) && enabledSince == 0L) {
-                prefs.edit().putLong("enabled_since", System.currentTimeMillis()).apply()
-            }
-            prefs.edit().putBoolean("enabled", v).apply()
-        }
+    /** Padrões fixos: conectado, sempre envia; conferido no servidor, sempre apaga do celular. */
+    val enabled: Boolean get() = paired
+    val deleteLocal: Boolean get() = true
 
-    var deleteLocal: Boolean
-        get() = prefs.getBoolean("delete_local", true)
-        set(v) = prefs.edit().putBoolean("delete_local", v).apply()
-
-    var autoRenew: Boolean
-        get() = prefs.getBoolean("auto_renew", true)
-        set(v) = prefs.edit().putBoolean("auto_renew", v).apply()
+    var profileName: String
+        get() = prefs.getString("profile_name", "") ?: ""
+        set(v) = prefs.edit().putString("profile_name", v).apply()
 
     /** Só arquivos modificados depois deste instante entram pela varredura (0 = todos). */
     var enabledSince: Long
@@ -115,7 +106,7 @@ class SyncSettings(context: Context) : SecretStore {
         enabled = enabled,
         deleteLocalAfterVerified = deleteLocal,
         urls = urls,
-        autoRenew = autoRenew,
+        autoRenew = true,
     )
 
     // ------------------------------------------------------------------ SecretStore
@@ -127,20 +118,11 @@ class SyncSettings(context: Context) : SecretStore {
         }.apply()
     }
 
-    fun saveRenewal(familyToken: String, pin: String) {
-        secrets.edit()
-            .putString("family", SecretBox.encrypt(familyToken))
-            .putString("pin", SecretBox.encrypt(pin))
-            .apply()
-    }
-
     override fun renewal(): Renewal? {
         val family = secrets.getString("family", null)?.let(SecretBox::decrypt) ?: return null
         val pin = secrets.getString("pin", null)?.let(SecretBox::decrypt) ?: return null
-        return Renewal(family, pin, deviceId, deviceName)
+        return Renewal(family, "carlos", pin, deviceId, deviceName) // versões antigas só pareavam com esse perfil
     }
-
-    val hasRenewal: Boolean get() = secrets.contains("family") && secrets.contains("pin")
 
     override fun clearRenewal() {
         secrets.edit().remove("family").remove("pin").apply()
@@ -149,6 +131,6 @@ class SyncSettings(context: Context) : SecretStore {
     /** Esquece sessão, credenciais de renovação e endereços. A fila de envio é mantida. */
     fun unpair() {
         secrets.edit().clear().apply()
-        prefs.edit().remove("urls").remove("paired_at").apply()
+        prefs.edit().remove("urls").remove("paired_at").remove("profile_name").apply()
     }
 }

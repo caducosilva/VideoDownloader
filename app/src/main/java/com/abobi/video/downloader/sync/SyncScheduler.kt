@@ -15,6 +15,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.abobi.video.downloader.webui.DownloadEngine
 import java.util.concurrent.TimeUnit
 
 /**
@@ -79,7 +80,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     /** Usado pelo WorkManager para o trabalho acelerado no Android 11 ou anterior. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val notification = SyncNotifications.progress(applicationContext, "Enviando ao servidor...")
+        val notification = SyncNotifications.progress(applicationContext, "Baixando e enviando...")
         return if (Build.VERSION.SDK_INT >= 29) {
             ForegroundInfo(SyncNotifications.ID_PROGRESS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -89,9 +90,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     override suspend fun doWork(): Result {
         SyncEngine.init(applicationContext)
-        if (!SyncEngine.settings.enabled) return Result.success()
         // Tenta passar de 10 min (limite de jobs comuns). Em segundo plano o Android pode negar.
         runCatching { setForeground(getForegroundInfo()) }
+        DownloadEngine.get(applicationContext).startQueue()?.join()
+        if (!SyncEngine.settings.enabled) return Result.success()
         SyncEngine.reconcile(includeOld = false)
         SyncEngine.requestDrain().await()
         return Result.success()

@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo para baixar vídeos em alta resolução e áudios MP3 do YouTube, YouTube Music e Spotify, com playlists completas, metadados ID3 e capas embutidas.
 
-Use o app para conteúdos que você tem permissão para baixar. A fila funciona enquanto o aplicativo permanece aberto.
+Use o app para conteúdos que você tem permissão para baixar. Os pedidos ficam salvos e continuam depois de fechar o app ou reiniciar o celular. Requer Android 7 ou mais novo.
 
 ---
 
@@ -75,11 +75,13 @@ Ao atualizar o APK, o app invalida a cópia extraída do yt-dlp e os marcadores 
 
 ## Envio automático ao servidor doméstico
 
-Em **Configurações > Servidor doméstico**, informe o endereço do KA Família, o token de acesso e o PIN do perfil Carlos para parear uma vez. Depois disso, músicas e vídeos baixados entram em uma fila local. Se o servidor estiver disponível, o envio começa; se estiver fora do ar, a fila tenta novamente quando a rede voltar. A fila fica no banco do aplicativo e é retomada após fechar o app ou reiniciar o aparelho. O Android pode adiar trabalhos em segundo plano conforme suas restrições de bateria.
+No KA Família, abra **Músicas** e toque em **Conectar baixador**. Não há endereço nem token para digitar, e o APK não traz credenciais embutidas.
 
-A cópia no celular só é apagada depois que o servidor confirma tamanho e SHA-256. Erros de rede, falta de espaço ou falha de conferência preservam o arquivo no celular. O painel mostra o estado de cada item e permite tentar novamente. Downloads antigos podem ser incluídos pela opção da mesma tela. A sincronização requer o pareamento inicial e não usa credenciais embutidas no APK.
+- **Servidor no ar:** ele mesmo baixa. Música vai para Músicas e vídeo para Videoclipes.
+- **Servidor fora do ar, ou site que ele não atende:** o celular baixa, guarda na fila e envia quando o servidor responder. A cópia do celular só é apagada depois que o servidor confirma tamanho e SHA-256.
+- **Sem internet:** o pedido fica salvo e começa sozinho quando a rede voltar.
 
-Se a interface web perder o processo de renderização ou não conseguir carregar a página local, o aplicativo recria a tela. Quando a página continuar vazia, aparece a ação **Recarregar**, sem precisar encerrar o aplicativo.
+O Android pode adiar o trabalho em segundo plano. Toque em **Permitir baixar com o app fechado** na tela inicial. Em aparelhos Xiaomi, Redmi e POCO, ative também o **início automático** quando o app pedir.
 
 ---
 
@@ -119,7 +121,7 @@ adb install -r app/build/outputs/apk/release/*.apk
 
 1. Copie o link do vídeo, música, álbum ou playlist.
 2. Abra o app: o link copiado é preenchido automaticamente.
-3. Escolha **Vídeo** ou **Áudio** e toque em baixar.
+3. Toque em **Música** ou **Vídeo**.
 
 Para playlists, o app pergunta se você quer todos os itens, apenas alguns (com tela de seleção) ou nenhum.
 

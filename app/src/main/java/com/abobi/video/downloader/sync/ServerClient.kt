@@ -28,14 +28,14 @@ import java.util.concurrent.TimeUnit
  * Cliente HTTP do familia_server.py. Não conhece Android: roda igual na JVM, o que permite
  * testar contra um servidor falso e contra o código real do servidor.
  *
- * O token da sessão de administrador vai no cabeçalho `X-KA-Carlos-Token` e nunca em URL ou log.
+ * O acesso deste aparelho só pede download e envia mídia; vai no cabeçalho `X-KA-Media-Token`, nunca em URL ou log.
  */
 class ServerClient(
     private val http: OkHttpClient = defaultClient(),
 ) : ServerApi {
 
     companion object {
-        const val HEADER_ADMIN = "X-KA-Carlos-Token"
+        const val HEADER_MEDIA = "X-KA-Media-Token"
         const val HEADER_FAMILY = "X-KA-Family-Token"
         private const val BUFFER = 256 * 1024
         private val JSON = "application/json; charset=utf-8".toMediaType()
@@ -72,33 +72,31 @@ class ServerClient(
     override suspend fun pair(
         endpoint: Endpoint,
         familyToken: String,
+        profileId: String,
         pin: String,
         deviceId: String,
         deviceName: String,
     ): PairResult = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
-            put("profile_id", "carlos")
+            put("profile_id", profileId)
             put("pin", pin)
             put("device_id", deviceId)
-            put("client_name", "VideoDownloader")
             put("device_name", deviceName)
         }.toString().toRequestBody(JSON)
         val request = Request.Builder()
-            .url("${endpoint.baseUrl}/api/family/enter")
+            .url("${endpoint.baseUrl}/api/family/media/pair")
             .header(HEADER_FAMILY, familyToken)
             .post(body)
             .build()
         try {
             http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
                 val obj = parseObject(r.body.string())
-                val token = obj.str("admin_token")
+                val token = obj.str("media_token")
                 when {
-                    r.isSuccessful && obj.bool("ok") && obj.bool("is_admin") && !token.isNullOrEmpty() ->
+                    r.isSuccessful && obj.bool("ok") && !token.isNullOrEmpty() ->
                         PairResult.Paired(token)
-                    r.isSuccessful && obj.bool("ok") ->
-                        PairResult.Failed(r.code, "O perfil Carlos não tem PIN definido ou o PIN não foi aceito.", true)
                     r.code == 401 -> PairResult.Failed(401, "Token de acesso do servidor recusado.", true)
-                    r.code == 403 -> PairResult.Failed(403, obj.str("erro") ?: "PIN recusado.", true)
+                    r.code == 403 -> PairResult.Failed(403, obj.str("erro") ?: "Senha recusada.", true)
                     else -> PairResult.Failed(r.code, obj.str("erro") ?: "Servidor respondeu ${r.code}.", false)
                 }
             }
@@ -106,6 +104,58 @@ class ServerClient(
             PairResult.Unreachable(e.message ?: e.javaClass.simpleName)
         }
     }
+
+    override suspend fun profiles(endpoint: Endpoint, familyToken: String): List<FamilyProfile>? = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("${endpoint.baseUrl}/api/family/profiles").header(HEADER_FAMILY, familyToken).get().build()
+        quick(request) { code, obj ->
+            if (code != 200) null
+            else (obj["profiles"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.mapNotNull { p ->
+                FamilyProfile(p.str("id") ?: return@mapNotNull null, p.str("name") ?: return@mapNotNull null, p.bool("has_pin"))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ download feito pelo servidor
+    override suspend fun requestDownload(endpoint: Endpoint, token: String, url: String, audio: Boolean): RemoteSubmit =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("url", url)
+                put("formato", if (audio) "mp3" else "mp4")
+            }.toString().toRequestBody(JSON)
+            val request = Request.Builder().url("${endpoint.baseUrl}/api/family/media/download").header(HEADER_MEDIA, token).post(body).build()
+            quick(request) { code, obj ->
+                val id = obj.str("id")
+                when {
+                    code == 202 && !id.isNullOrEmpty() -> RemoteSubmit.Accepted(id)
+                    code == 400 -> RemoteSubmit.Refused(obj.str("erro") ?: "link não aceito pelo servidor")
+                    else -> RemoteSubmit.Unavailable
+                }
+            } ?: RemoteSubmit.Unavailable
+        }
+
+    override suspend fun downloadStatus(endpoint: Endpoint, token: String, jobId: String): RemoteStatus =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url("${endpoint.baseUrl}/api/family/media/jobs/$jobId").header(HEADER_MEDIA, token).get().build()
+            quick(request) { code, obj ->
+                when {
+                    code == 404 -> RemoteStatus.Missing
+                    code != 200 -> RemoteStatus.Unavailable
+                    else -> when (obj.str("status")) {
+                        "na_fila" -> RemoteStatus.Running(true)
+                        "rodando" -> RemoteStatus.Running(false)
+                        "concluido" -> RemoteStatus.Done(obj.str("titulo").orEmpty())
+                        else -> RemoteStatus.Failed(obj.str("erro") ?: "falhou no servidor")
+                    }
+                }
+            } ?: RemoteStatus.Unavailable
+        }
+
+    /** Chamada curta; `null` se a rede falhou. */
+    private fun <T> quick(request: Request, read: (Int, JsonObject) -> T): T? = runCatching {
+        http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
+            read(r.code, parseObject(r.body.string()))
+        }
+    }.getOrNull()
 
     // ------------------------------------------------------------------ upload
     override suspend fun upload(
@@ -121,7 +171,7 @@ class ServerClient(
             .build()
         val httpRequest = Request.Builder()
             .url(url)
-            .header(HEADER_ADMIN, request.token)
+            .header(HEADER_MEDIA, request.token)
             .post(body)
             .build()
         try {
@@ -165,10 +215,8 @@ class ServerClient(
     }
 
     override suspend fun checkAuth(endpoint: Endpoint, token: String): AuthCheck = withContext(Dispatchers.IO) {
-        // A categoria de vídeos é a menor; a chamada só valida o token (sem efeito no servidor).
-        val url = "${endpoint.baseUrl}/api/family/admin/files".toHttpUrl().newBuilder()
-            .addQueryParameter("cat", SyncCategory.VIDEO.serverName).build()
-        val request = Request.Builder().url(url).header(HEADER_ADMIN, token).get().build()
+        val url = "${endpoint.baseUrl}/api/family/media/check"
+        val request = Request.Builder().url(url).header(HEADER_MEDIA, token).get().build()
         try {
             http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
                 when {
@@ -187,7 +235,7 @@ class ServerClient(
         withContext(Dispatchers.IO) {
             val url = "${endpoint.baseUrl}/api/family/admin/files".toHttpUrl().newBuilder()
                 .addQueryParameter("cat", category.serverName).build()
-            val request = Request.Builder().url(url).header(HEADER_ADMIN, token).get().build()
+            val request = Request.Builder().url(url).header(HEADER_MEDIA, token).get().build()
             runCatching {
                 http.newBuilder().callTimeout(60, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
                     if (!r.isSuccessful) return@use null
@@ -211,7 +259,7 @@ class ServerClient(
         }.toString().toRequestBody(JSON)
         val request = Request.Builder()
             .url("${endpoint.baseUrl}/api/family/admin/delete")
-            .header(HEADER_ADMIN, token)
+            .header(HEADER_MEDIA, token)
             .post(body).build()
         runCatching {
             http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->

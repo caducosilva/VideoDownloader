@@ -303,6 +303,10 @@ html[data-theme="light"] .kbd{background:#eceff5;border-color:#dadfe8}
 .srv{font-size:11.5px;line-height:1.5;padding:9px 11px;border-radius:9px;margin-bottom:6px;border:1px solid}
 .srv.ok{background:rgba(100,181,246,.12);border-color:rgba(100,181,246,.45);color:#8ecbff}
 .srv.off{background:rgba(239,83,80,.12);border-color:rgba(239,83,80,.45);color:#ff9b98}
+.go2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:6px 0 12px}
+.go2 .btn{display:flex;align-items:center;justify-content:center;gap:9px;min-height:60px;font-size:17px;font-weight:700;border-radius:18px}
+.go2 .btn[hidden]{display:none}
+.go2 .btn:only-child,.go2.one{grid-template-columns:1fr}
 </style>
 </head>
 <body>
@@ -348,9 +352,7 @@ const state = {
   openTaskId: null,
   openTaskLog: [],
   localPrefs: Object.assign(
-    { theme:'dark', notification:true, downloadPlaylist:true, selectFormatBefore:false,
-      autoUpdateYtdlp:true, updateChannel:'stable', aria2:false, wifiOnly:true,
-      dynamicColor:true, darkTheme:'dark' },
+    { theme:'dark', darkTheme:'dark' },
     loadLocal()
   ),
 };
@@ -464,13 +466,11 @@ function paint(anim='anim-in'){
    HOME
    ============================================================================ */
 SCREENS.home = () => {
-  const mode = cfg().mode || 'video';
   const qn = (state.srv&&state.srv.queue.length)||0;
   return `
   <div class="topbar">
     <button class="btn tonal" id="btnAccounts" style="display:flex;align-items:center;gap:7px;padding:9px 14px">${ic('user')} Contas</button>
     <div style="flex:1"></div>
-    <button class="icon-btn" id="btnSettings" title="Configurações">${ic('tune')}</button>
     <button class="icon-btn" id="btnTasks" title="Downloads e log">${ic('terminal')}</button>
     <button class="icon-btn" id="btnQueue" title="Lista de espera" style="position:relative">
       ${ic('queueAdd')}${qn?`<span class="badge">${qn}</span>`:''}
@@ -485,18 +485,20 @@ SCREENS.home = () => {
       <div class="hint" id="statusLine" style="margin-top:6px;display:none"></div>
     </div>
     <div class="section-pad" style="padding-top:20px">
-      <button id="newVersion" class="btn tonal" style="display:none"></button>
+      <button id="newVersion" class="btn tonal" style="display:none;margin-bottom:10px"></button>
+      <button id="allowBg" class="btn tonal" style="display:none;margin-bottom:10px"></button>
       <div id="offlineBox"></div>
       <div id="currentBox"></div>
-      <div class="segmented">
-        <button id="segVideo" class="${mode==='video'?'sel':''}">${ic('movie')} Video</button>
-        <button id="segAudio" class="${mode==='audio'?'sel':''}">${ic('music')} Audio</button>
-      </div>
       <div class="tf" id="urlField">
         <input id="urlInput" placeholder="YouTube, Spotify ou Instagram" value="${esc(state.url)}" autocomplete="off" spellcheck="false">
         <label>Link de mídia, lista ou perfil</label>
         <button class="icon-btn small clear" id="btnClear" style="display:${state.url?'grid':'none'}">${ic('close')}</button>
       </div>
+      <div class="go2">
+        <button class="btn" id="goAudio">${ic('music')} <span>Música</span></button>
+        <button class="btn" id="goVideo">${ic('movie')} <span>Vídeo</span></button>
+      </div>
+      <div class="hint" id="serverLine" style="margin:2px 0 14px"></div>
       <div id="errorBox"></div>
       <div id="doneBox"></div>
       <div id="queueBox"></div>
@@ -505,50 +507,36 @@ SCREENS.home = () => {
   </div>
   <div class="fab-col">
     <button class="fab" id="fabPaste" title="Colar">${ic('paste')}</button>
-    <button class="fab primary" id="fabDownload" title="Baixar">${ic('download')}</button>
   </div>`;
 };
+function isSpotify(u){ return /https?:\/\/(?:(?:open\.)?spotify\.com|spotify\.link|spoti\.fi)\//i.test(u); }
+function isProfile(u){ return /^https?:\/\/(?:www\.)?instagram\.com\/[a-z0-9._]+\/?(?:\?.*)?$/i.test(u.trim()); }
 function syncSource(el){
-  const spotify = /https?:\/\/(?:(?:open\.)?spotify\.com|spotify\.link|spoti\.fi)\//i.test(state.url);
-  const video=el.querySelector('#segVideo'), audio=el.querySelector('#segAudio');
+  const video=el.querySelector('#goVideo'), audio=el.querySelector('#goAudio');
   if(!video || !audio) return;
-  const profile=/^https?:\/\/(?:www\.)?instagram\.com\/[a-z0-9._]+\/?(?:\?.*)?$/i.test(state.url.trim());
-  video.style.display=spotify?'none':'';
-  video.disabled=profile;
-  video.innerHTML=ic('movie')+(profile?' Fotos, Reels e Stories':' Vídeo');
-  audio.style.display=profile?'none':'';
-  video.classList.toggle('sel', profile || (!spotify && cfg().mode!=='audio'));
-  audio.classList.toggle('sel', spotify || cfg().mode==='audio');
-  audio.disabled=spotify;
-  audio.innerHTML=ic('music')+(spotify?' MP3':' Áudio');
+  const spotify=isSpotify(state.url), profile=isProfile(state.url);
+  video.hidden=spotify; audio.hidden=profile;
+  video.parentElement.classList.toggle('one', spotify||profile);
+  video.querySelector('span').textContent=profile?'Fotos, Reels e Stories':'Vídeo';
 }
 WIRE.home = (el) => {
   syncSource(el);
   el.querySelector('#btnAccounts').onclick = async()=>{
-    await Promise.all([loadAuth(),loadSpotify()]);
+    await Promise.all([loadAuth(),loadSpotify(),loadSync()]);
     if(current()==='home') go('account');
   };
   el.querySelector('#btnTasks').onclick = ()=>go('tasks',{up:true});
-  el.querySelector('#btnSettings').onclick = ()=>go('settings',{up:true});
   el.querySelector('#btnQueue').onclick = ()=>go('queue',{up:true});
-  el.querySelector('#segVideo').onclick = ()=>switchMode('video');
-  el.querySelector('#segAudio').onclick = ()=>switchMode('audio');
+  el.querySelector('#goVideo').onclick = ()=>startFromInput('video');
+  el.querySelector('#goAudio').onclick = ()=>startFromInput('audio');
   const input = el.querySelector('#urlInput');
   input.oninput = e=>{ state.url=e.target.value; syncSource(el); el.querySelector('#btnClear').style.display = state.url?'grid':'none'; };
-  input.onkeydown = e=>{ if(e.key==='Enter'){ input.blur(); startFromInput(); } };
+  input.onkeydown = e=>{ if(e.key==='Enter') input.blur(); };
   el.querySelector('#btnClear').onclick = ()=>{ state.url=''; input.value=''; syncSource(el); el.querySelector('#btnClear').style.display='none'; };
   el.querySelector('#fabPaste').onclick = pasteIntoInput;
-  el.querySelector('#fabDownload').onclick = startFromInput;
   syncHome();
+  loadSync().then(syncHome);
 };
-async function switchMode(m){
-  await setCfg({mode:m});
-  const el = viewport.lastElementChild;
-  el.querySelector('#segVideo').classList.toggle('sel', m==='video');
-  el.querySelector('#segAudio').classList.toggle('sel', m==='audio');
-  toast(m==='video' ? 'Vídeo • melhor qualidade disponível' : 'Áudio • MP3');
-}
-
 function thumbBox(item, big){
   const t = item.thumbnail;
   const h = big ? '' : 'width:110px;aspect-ratio:16/9;flex:0 0 auto;';
@@ -557,14 +545,26 @@ function thumbBox(item, big){
     : `<div class="thumb" style="${h}">${(item.title||'?').slice(0,1).toUpperCase()}${item.duration?`<span class="dur">${esc(item.duration)}</span>`:''}</div>`;
 }
 
+/* Sem isso o Android (e mais ainda a Xiaomi) segura a fila quando o app está fechado. */
+let bgPending=null;
+function syncBackground(force){
+  if(force||bgPending===null){ try{ bgPending=window.AndroidBridge?.backgroundPending?.()||''; }catch(e){ bgPending=''; } }
+  const b=viewport.lastElementChild?.querySelector('#allowBg'); if(!b) return;
+  b.style.display=bgPending?'flex':'none';
+  b.textContent=bgPending==='autostart'?'Ativar o início automático':'Permitir baixar com o app fechado';
+  b.onclick=()=>window.AndroidBridge.allowBackground();
+}
+window.refreshBackground=()=>syncBackground(true);
+
 function syncHome(){
   if(current()!=='home') return;
   const el = viewport.lastElementChild; if(!el||!el.querySelector('#urlInput')) return;
   const srv = state.srv;
   const update=el.querySelector('#newVersion');
   update.style.display=srv?.update?'flex':'none';
-  update.textContent='Versão '+(srv?.update||'')+' disponível no GitHub';
-  update.onclick=()=>window.AndroidBridge.openReleases();
+  update.textContent='Atualizar o app ('+(srv?.update||'')+')';
+  update.onclick=()=>{ toast('Baixando a atualização. A instalação abre sozinha.'); window.AndroidBridge.updateApp(); };
+  syncBackground();
   const cur = srv && srv.current;
   const active = !!cur;
 
@@ -573,6 +573,11 @@ function syncHome(){
   const b = qBtn.querySelector('.badge');
   if(qn){ if(b) b.textContent = qn; else qBtn.insertAdjacentHTML('beforeend',`<span class="badge">${qn}</span>`); }
   else if(b) b.remove();
+
+  const line=el.querySelector('#serverLine');
+  line.textContent = !state.sync.loaded ? '' : state.sync.paired
+    ? 'Tudo vai direto para o servidor, na melhor qualidade.'
+    : 'Este celular ainda não está conectado ao servidor. Toque em Contas.';
 
   el.querySelector('#offlineBox').innerHTML = state.online ? '' :
     `<div class="errbox" style="background:var(--surface-container-high);color:var(--on-surface)">
@@ -607,7 +612,7 @@ function syncHome(){
   const eb = el.querySelector('#errorBox');
   if(state.lastError){
     eb.innerHTML = `<div class="errbox">
-      <div class="et">${ic('info')} Nao deu para ler o link</div>
+      <div class="et">${ic('info')} Não deu para ler o link</div>
       <div class="er">${esc(state.lastError)}</div>
       <div style="margin-top:10px"><button class="btn tonal" id="btnErrClose" style="font-size:12.5px;padding:8px 16px">Fechar</button></div>
     </div>`;
@@ -626,7 +631,7 @@ function syncHome(){
           <div style="flex:1;min-width:0">
             <div class="vc-title" style="margin:0 0 4px">${esc(last.title)}</div>
             <div class="vc-sub" style="color:${ok?'var(--primary)':skipped?'var(--on-surface-variant)':'var(--error)'};display:flex;align-items:center;gap:6px">
-              ${ok?ic('check'):skipped?ic('info'):ic('cancel')} ${ok?'Concluido':esc((last.text||'falhou').slice(0,60))}
+              ${ok?ic('check'):skipped?ic('info'):ic('cancel')} ${ok?esc(last.text||'Concluído'):esc((last.text||'falhou').slice(0,60))}
             </div>
           </div>
         </div>
@@ -644,14 +649,14 @@ function syncHome(){
     qb.innerHTML = `
       <div style="padding-top:4px">
         <div style="display:flex;align-items:center">
-          <div style="flex:1;font-size:15px;font-weight:600">Aguardando download</div>
+          <div style="flex:1;font-size:15px;font-weight:600">Em andamento</div>
           <button class="btn text" id="btnOpenQueue" style="font-size:13px">Abrir lista</button>
         </div>
         <div class="hint" style="margin-bottom:6px">Fila &middot; ${qn}</div>
         ${srv.queue.slice(0,4).map((q,i)=>`
           <div style="display:flex;align-items:center;gap:10px;padding:5px 0">
             <div style="width:24px;height:24px;border-radius:8px;background:var(--surface-container-high);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--on-surface-variant)">${i+1}</div>
-            <div style="flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(q.title)}</div>
+            <div style="flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(q.title)}<div class="hint">${esc(q.text||'')}</div></div>
           </div>`).join('')}
         ${qn>4?`<div class="hint" style="padding-left:34px">+ ${qn-4} itens</div>`:''}
       </div>`;
@@ -783,18 +788,35 @@ async function pasteIntoInput(){
   toast('Link colado');
 }
 
-async function startFromInput(){
-  const url = (state.url||'').trim();
+/** Playlist, álbum, perfil e Spotify precisam ser lidos antes; link de um item vai direto. */
+function needsReading(u){
+  if(isSpotify(u) || isProfile(u)) return true;
+  return /[?&]list=/i.test(u) && !hasVideo(u);
+}
+function hasVideo(u){ return /[?&]v=/.test(u) || /youtu\.be\/[\w-]+/i.test(u) || /\/shorts\//i.test(u); }
+/** Música ou vídeo aberto dentro de uma lista: vale só ele, não a lista inteira. */
+function singleUrl(u){ return hasVideo(u) ? u.replace(/([?&])(?:list|index|start_radio|pp)=[^&#]*/gi,'$1').replace(/&{2,}/g,'&').replace(/\?&+/,'?').replace(/[?&]+(?=#|$)/,'') : u; }
+function isChannel(u){ return /youtube\.com\/(?:@|channel\/|c\/|user\/)/i.test(u) || (/tiktok\.com\/@/i.test(u) && !/\/(?:video|photo)\//i.test(u)); }
+
+async function startFromInput(mode){
+  const url = singleUrl((state.url||'').trim());
   if(state.busyInfo) return;
   if(!url){ toast('Cole um link primeiro'); return; }
-  if(!looksLikeUrl(url)){ toast('Isso nao e um link'); return; }
+  if(!looksLikeUrl(url)){ toast('Isso não é um link'); return; }
+  if(isChannel(url)){ toast('Abra um vídeo ou uma playlist do canal'); return; }
+  await setCfg({mode});
   state.lastError = null;
+  if(!needsReading(url)){
+    const r = await enqueue([{url}]);
+    if(!r.error) clearInput();
+    return;
+  }
   state.busyInfo = true; syncHome();
   let info;
   try{ info = await api('/api/info?url='+encodeURIComponent(url)); }
-  catch(e){ state.busyInfo=false; state.lastError='Backend nao respondeu: '+e.message; syncHome(); return; }
+  catch(e){ state.busyInfo=false; state.lastError='O app não respondeu: '+e.message; syncHome(); return; }
   state.busyInfo = false;
-  if(url!==state.url.trim()){ syncHome(); return; }
+  if(url!==singleUrl(state.url.trim())){ syncHome(); return; }
   syncHome();
   if(info.error){ state.lastError = info.error; syncHome(); return; }
 
@@ -812,9 +834,14 @@ async function startFromInput(){
     return;
   }
   if(info.source==='spotify'){
-    toast('Spotify e protegido: o audio vem da faixa equivalente no YouTube, com as tags do Spotify');
+    toast('A música vem da gravação correspondente no YouTube');
   }
   await enqueue([info.video], null, info.source==='spotify');
+}
+function clearInput(){
+  state.url='';
+  const el=viewport.lastElementChild, input=el&&el.querySelector('#urlInput');
+  if(input){ input.value=''; el.querySelector('#btnClear').style.display='none'; syncSource(el); }
 }
 
 const musicLabels={saved:'Já baixada',missing:'Pendente',duplicate:'Repetida na lista',unavailable:'Indisponível'};
@@ -857,7 +884,7 @@ async function enqueue(entries, playlistTitle, forceAudio){
   });
   if(r.error){ toast(r.error); return r; }
   await refresh();
-  toast(r.added===1 ? 'Baixando: '+ (entries[0].title||'').slice(0,28) : r.added+' itens na fila');
+  toast(r.added===0 ? 'Já está na fila' : r.added===1 ? 'Na fila. Pode fechar o app.' : r.added+' itens na fila');
   return r;
 }
 
@@ -909,7 +936,7 @@ SCREENS.queue = () => {
         <div style="font-size:11.5px;margin-top:6px;opacity:.9">${esc(cur.text||'')}</div>
       </div></div>`:''}
     <div style="padding:0 20px 12px" class="hint">
-      ${q.length ? q.length+' link(s) aguardando. Baixam um a um, na ordem.' : 'Nenhum link na fila.'}
+      ${q.length ? q.length+' pedido(s). Continuam sozinhos, mesmo com o app fechado.' : 'Nenhum link na fila.'}
     </div>
     ${q.length===0 ? `
       <div style="padding:50px 30px;text-align:center;color:var(--on-surface-variant)">
@@ -920,18 +947,13 @@ SCREENS.queue = () => {
       q.map((it,i)=>`
       <div class="qitem">
         <div class="num">${i+1}</div>
-        <div class="qi"><b>${esc(it.title)}</b><span>${esc(it.url)}</span></div>
+        <div class="qi"><b>${esc(it.title)}</b><span>${it.mode==='audio'?'Música':'Vídeo'} · ${esc(it.text||'Aguardando')}</span></div>
         <button class="icon-btn small" data-up="${it.id}" ${i===0?'style="opacity:.3;pointer-events:none"':''}>&#9650;</button>
         <button class="icon-btn small" data-rm="${it.id}">${ic('close')}</button>
       </div>`).join('')}
     <div style="height:170px"></div>
   </div>
-  ${q.length&&!cur?`
-  <div style="position:absolute;left:0;right:0;bottom:0;padding:14px 20px;background:var(--surface-container);display:flex;gap:10px;align-items:center">
-    <div style="flex:1;font-size:12.5px;color:var(--on-surface-variant)">${cfg().mode==='audio'?'MP3':'Melhor qualidade disponível'}</div>
-    <button class="btn" id="qStart">${ic('play')} Iniciar fila</button>
-  </div>`:''}
-  <div class="fab-col" style="bottom:${q.length&&!cur?'88px':'20px'}">
+  <div class="fab-col" style="bottom:20px">
     <button class="fab primary" id="qAdd" title="Adicionar link">${ic('plus')}</button>
   </div>`;
 };
@@ -940,8 +962,6 @@ WIRE.queue = (el)=>{
   el.querySelector('#qAdd').onclick = openAddUrl;
   const c = el.querySelector('#qClear');
   if(c) c.onclick = async()=>{ await post('/api/queue/clear'); await refresh(); paint('anim-in'); toast('Fila limpa'); };
-  const s = el.querySelector('#qStart');
-  if(s) s.onclick = async()=>{ await post('/api/queue/start'); await refresh(); toast('Fila iniciada'); };
   el.querySelectorAll('[data-rm]').forEach(b=> b.onclick = async()=>{ await post('/api/queue/remove',{id:b.dataset.rm}); await refresh(); paint('anim-in'); });
   el.querySelectorAll('[data-up]').forEach(b=> b.onclick = async()=>{ await post('/api/queue/move',{id:b.dataset.up}); await refresh(); paint('anim-in'); });
 };
@@ -994,13 +1014,13 @@ function openAddUrl(){
     closeScrim();
     if(!valid.length){ toast('Nenhum link valido'); return; }
     for (const u of valid) {
-      if(/spotify\.com|spotify\.link|spoti\.fi|instagram\.com|[?&]list=/i.test(u)){
+      if(needsReading(u)){
         const info=await api('/api/info?url='+encodeURIComponent(u));
         if(info.error){ toast(info.error); continue; }
         const pl=info.playlist;
         const items=pl?.audio?missingSongs(pl):pl?pl.entries:[info.video];
         if(items.length) await enqueue(items,pl?pl.title:null,!!pl?.audio||info.source==='spotify');
-      }else await enqueue([{url:u}]);
+      }else await enqueue([{url:singleUrl(u)}]);
     }
     await refresh(); paint('anim-in');
     toast(valid.length+' adicionado(s)'+(urls.length-valid.length?', '+(urls.length-valid.length)+' ignorado(s)':''));
@@ -1129,6 +1149,7 @@ SCREENS.account = () => {
   return `
   ${bar('Contas')}
   <div class="page-scroll">
+    <section style="padding:12px 20px 0" id="syncDyn">${serverCardHtml()}</section>
     <section style="padding:12px 20px 16px">
       <div class="card" style="border:1px solid #1DB954;padding:16px">
         <div style="font-weight:700;font-size:17px;margin-bottom:10px">Spotify</div>
@@ -1154,9 +1175,9 @@ SCREENS.account = () => {
         <div style="display:flex;align-items:center;gap:12px">
           <div style="width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.15);display:grid;place-items:center">${ic('user')}</div>
           <div style="flex:1;min-width:0">
-            <div style="font-size:15px;font-weight:700">${a.logged?'Conectado':'Nao conectado'}</div>
+            <div style="font-size:15px;font-weight:700">${a.logged?'Conectado':'Não conectado'}</div>
             <div style="font-size:12px;opacity:.85;margin-top:2px">
-              ${(a.sites&&a.sites.length) ? 'Contas conectadas: '+esc(a.sites.join(', ')) : esc((a.reason||'faca login para baixar conteudo privado').slice(0,70))}
+              ${(a.sites&&a.sites.length) ? 'Contas conectadas: '+esc(a.sites.join(', ')) : esc((a.reason||'entre para baixar conteúdo privado').slice(0,70))}
             </div>
           </div>
         </div>
@@ -1165,9 +1186,8 @@ SCREENS.account = () => {
 
     <div style="padding:0 24px 8px">
       <div class="hint" style="line-height:1.6;margin-bottom:12px">
-        O login abre no <b>navegador interno do app</b>. Voce digita email e senha direto na pagina oficial do site
-        e toca em <b>Concluir</b> no topo. O app guarda so os cookies de sessao e usa no yt-dlp para baixar
-        videos, playlists privadas e conteudo restrito da sua conta.
+        Entre na página oficial do site e toque em <b>Concluir</b> no topo. O app usa essa sessão para baixar
+        vídeos privados e conteúdo restrito da sua conta.
       </div>
       ${a.busy?'<div class="hint">trabalhando...</div>':''}
       <div style="display:flex;flex-direction:column;gap:8px">
@@ -1186,6 +1206,7 @@ SCREENS.account = () => {
 };
 WIRE.account = (el)=>{
   wireCommon(el);
+  wireServerCard(el);
   el.querySelectorAll('[data-login]').forEach(b => b.onclick = async()=>{
     const r = await post('/api/login/start',{site:b.dataset.login});
     if(!r.ok) toast('Falhou: '+(r.error||''));
@@ -1231,7 +1252,7 @@ WIRE.account = (el)=>{
   const liked=el.querySelector('#spLiked');
   if(liked) liked.onclick=()=>{
     state.url='https://open.spotify.com/collection/tracks';
-    state.stack=['home']; paint('anim-in'); startFromInput();
+    state.stack=['home']; paint('anim-in'); startFromInput('audio');
   };
   const so = el.querySelector('#spOut');
   if(so) so.onclick = async()=>{
@@ -1299,367 +1320,66 @@ WIRE.mylists = (el)=>{
 };
 
 /* ============================================================================
-   CONFIGURACOES
-   ============================================================================ */
-SCREENS.settings = () => `
-  ${bar('Configuracoes')}
-  <div class="page-scroll">
-    <div style="padding:8px 24px 20px"><div class="display-title" style="font-size:30px">Configuracoes</div></div>
-    ${prefRow('user','Contas','Google/YouTube, Instagram, Facebook e TikTok no navegador interno','account')}
-    ${prefRow('tune','Geral','Playlists, formato antes de baixar, SponsorBlock','general')}
-    ${prefRow('movie','Formato e qualidade','Resolucao, MP3 e metadados ID3','format')}
-    ${prefRow('folder','Pasta de download','Onde os arquivos sao salvos','directory')}
-    ${prefRow('wifi','Servidor doméstico','Envia músicas e vídeos baixados para o servidor da casa','server')}
-    ${prefRow('wifi','Rede','Limite de velocidade','network')}
-    ${prefRow('palette','Aparencia','Tema e cores','appearance')}
-    ${prefRow('info','Sobre','Versao do yt-dlp e do app','about')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.settings = wireCommon;
-
-
-/* ============================================================================
    SERVIDOR DOMESTICO (fila de envio com conferencia de integridade)
    ============================================================================ */
 state.sync = {loaded:false};
-function askConfirm(title, text, okLabel){
-  return new Promise(res=>{
-    const d = scrim(`<div class="dialog"><h3>${esc(title)}</h3><div class="hint" style="line-height:1.5;margin:8px 0 16px">${esc(text)}</div>
-      <div class="actions"><button class="btn text" data-no>Cancelar</button><button class="btn" data-yes>${esc(okLabel||'Confirmar')}</button></div></div>`);
-    d.querySelector('[data-no]').onclick = ()=>{ closeScrim(); res(false); };
-    d.querySelector('[data-yes]').onclick = ()=>{ closeScrim(); res(true); };
-  });
-}
 async function loadSync(){
   try{ state.sync = Object.assign({loaded:true}, await api('/api/sync/state')); }
   catch(e){ state.sync = {loaded:false, error:e.message}; }
 }
 const SYNC_LINK = {
-  DISABLED:'Desativado', NOT_PAIRED:'Não pareado', IDLE:'Em dia', ONLINE:'Conectado',
-  OFFLINE:'Servidor inacessível: os arquivos ficam no celular e seguem quando ele voltar',
-  AUTH_REQUIRED:'Pareamento expirado: refaça o pareamento'
+  DISABLED:'Conectado', NOT_PAIRED:'Conectado', IDLE:'Conectado', ONLINE:'Conectado',
+  OFFLINE:'Servidor desligado. O celular guarda e envia quando ele voltar.',
+  AUTH_REQUIRED:'O acesso expirou. Conecte de novo pelo KA Família.'
 };
-const SYNC_STATE = {
-  PENDING:'Na fila', UPLOADING:'Enviando', VERIFIED:'Conferido, apagando do celular',
-  DONE:'No servidor', REJECTED:'Recusado pelo servidor', MISSING:'Arquivo não está mais no celular',
-  DUPLICATE_UNPROVEN:'Já existe no servidor, falta confirmar'
-};
-function fmtBytes(n){ n=+n||0; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return (i?n.toFixed(1):n)+' '+u[i]; }
-function syncItemsHtml(sy){
-  const items = sy.items||[];
-  if(!items.length) return '<div class="hint" style="padding:8px 0">Nenhum arquivo na fila de envio.</div>';
-  return items.map(it=>{
-    const wait = it.state==='PENDING' && it.nextAttemptAt>sy.now ? ' (nova tentativa em '+Math.max(1,Math.round((it.nextAttemptAt-sy.now)/1000))+' s)' : '';
-    const cat = it.category==='Musicas' ? 'Músicas' : 'Videoclipes';
-    const action = (it.state==='DUPLICATE_UNPROVEN'||it.state==='REJECTED'||it.state==='MISSING') ? `<button class="btn text" style="font-size:12px;padding:4px 8px" data-syncretry="${it.id}">Tentar de novo</button>` : '';
-    return `<div class="card" style="margin-bottom:8px;padding:10px 12px">
-      <div style="font-size:13px;font-weight:600;word-break:break-all">${esc(it.name)}</div>
-      <div class="hint" style="margin-top:2px">${esc(SYNC_STATE[it.state]||it.state)}${esc(wait)} · ${cat} · ${fmtBytes(it.size)}${it.state==='DONE'&&!it.localDeleted?' · cópia no celular mantida':''}</div>
-      ${it.remoteName&&it.remoteName!==it.name?`<div class="hint">Nome no servidor: ${esc(it.remoteName)}</div>`:''}
-      ${it.error&&it.state!=='DONE'?`<div class="hint" style="color:var(--error);margin-top:2px">${esc(it.error)}</div>`:''}
-      ${action}
-    </div>`;
-  }).join('');
-}
-function syncDynHtml(){
+function serverCardHtml(){
   const sy = state.sync;
-  if(!sy.loaded) return `<div class="hint">Não consegui ler o estado: ${esc(sy.error||'')}</div>`;
-  const c = sy.counts||{}; const n = k=>c[k]||0;
-  const prog = sy.progress ? `<div class="hint" style="margin-top:6px">Enviando ${esc(sy.progress.name)}: ${fmtBytes(sy.progress.sent)} de ${fmtBytes(sy.progress.total)}</div>` : '';
-  const when = sy.lastLinkAt ? new Date(sy.lastLinkAt).toLocaleTimeString() : '';
-  return `
-    <div class="card" style="background:${sy.link==='ONLINE'||sy.link==='IDLE'?'var(--primary-container)':'var(--surface-container)'}">
-      <div style="font-size:15px;font-weight:700">${esc(SYNC_LINK[sy.enabled?sy.link:'DISABLED']||sy.link)}</div>
-      <div class="hint" style="margin-top:4px">${sy.lastEndpoint?esc(sy.lastEndpoint)+' · ':''}${when?'verificado às '+esc(when):''}</div>
-      <div class="hint" style="margin-top:4px">Na fila ${n('PENDING')+n('UPLOADING')} · Conferidos ${n('VERIFIED')} · No servidor ${n('DONE')} · Atenção ${n('REJECTED')+n('MISSING')+n('DUPLICATE_UNPROVEN')}</div>
-      ${prog}
-    </div>
-    ${sy.paired?`
-    <button class="pref" data-syncsw="enabled"><span class="txt"><span class="t">Enviar downloads ao servidor</span><span class="d">Música em Musicas, vídeo em Videoclipes; o nome e o formato escolhidos são mantidos</span></span><span class="sw ${sy.enabled?'on':''}"><i></i></span></button>
-    <button class="pref" data-syncsw="deleteLocal"><span class="txt"><span class="t">Apagar do celular após conferir</span><span class="d">Só depois de o servidor confirmar tamanho e SHA-256 idênticos</span></span><span class="sw ${sy.deleteLocal?'on':''}"><i></i></span></button>
-    <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">
-      <button class="btn" id="syncNow">Enviar agora</button>
-      <button class="btn tonal" id="syncOld">Incluir downloads antigos da pasta</button>
-      <button class="btn text" id="syncRetryAll">Tentar de novo os recusados</button>
-      <button class="btn text" id="syncRepair">Refazer pareamento</button>
-      <button class="btn text" id="syncUnpair" style="color:var(--error)">Desparear (os arquivos do celular são mantidos)</button>
-    </div>
-    <div class="subtitle" style="padding:8px 0 4px">Fila de envio</div>
-    ${syncItemsHtml(sy)}`:''}`;
+  if(!sy.loaded) return `<div class="card"><div class="hint">Não consegui ler o estado do servidor.</div></div>`;
+  if(!sy.paired) return `<div class="card">
+      <div style="font-size:17px;font-weight:700">Servidor da família</div>
+      <p class="hint" style="line-height:1.5">Abra o KA Família, entre em <b>Músicas</b>, toque em <b>Conectar baixador</b> e escolha quem usa este celular. Depois disso, tudo o que você baixar vai direto para o servidor.</p>
+      <button class="btn" id="srvOpen" style="width:100%">Abrir o KA Família</button>
+    </div>`;
+  const c = sy.counts||{}, n = k=>c[k]||0;
+  const waiting = n('PENDING')+n('UPLOADING')+n('VERIFIED'), stuck = n('REJECTED')+n('MISSING')+n('DUPLICATE_UNPROVEN');
+  return `<div class="card">
+      <div style="font-size:17px;font-weight:700">Servidor da família${sy.profile?' · '+esc(sy.profile):''}</div>
+      <div class="hint" style="margin-top:4px;line-height:1.5">${esc(SYNC_LINK[sy.link]||'Conectado')}</div>
+      ${waiting?`<div class="hint" style="margin-top:4px">${waiting} arquivo(s) no celular esperando envio</div>`:''}
+      ${stuck?`<div class="hint" style="margin-top:4px;color:var(--error)">${stuck} arquivo(s) precisam de nova tentativa</div>`:''}
+      ${waiting||stuck?`<button class="btn tonal" id="srvNow" style="margin-top:10px">Tentar agora</button>`:''}
+      <button class="btn text" id="srvOld" style="margin-top:6px">Enviar também o que já estava na pasta do app</button>
+      <button class="btn text" id="srvOut" style="color:var(--error)">Desconectar do servidor</button>
+    </div>`;
 }
-function syncPairHtml(sy){
-  return `
-    <div class="hint" style="line-height:1.6;margin:8px 0">
-      O envio usa a sessão de administrador do perfil <b>Carlos</b>. Informe o endereço do servidor, o
-      <b>token de acesso</b> do servidor e o <b>PIN</b>. Nada disso fica no código do app: tudo é guardado
-      cifrado neste aparelho (Android Keystore). Em rede doméstica por HTTP o PIN trafega sem criptografia;
-      fora de casa use o endereço HTTPS.
-    </div>
-    <div class="tf"><input id="spUrl" placeholder="http://192.168.15.22:8099" autocomplete="off" spellcheck="false" value="${esc((sy.urls&&sy.urls[0])||'')}"><label>Endereço do servidor</label></div>
-    <div class="tf"><input id="spUrl2" placeholder="https://… (opcional, fora de casa)" autocomplete="off" spellcheck="false" value="${esc((sy.urls&&sy.urls[1])||'')}"><label>Endereço alternativo</label></div>
-    <div class="tf"><input id="spFam" type="password" autocomplete="off"><label>Token de acesso do servidor</label></div>
-    <div class="tf"><input id="spPin" type="password" inputmode="numeric" autocomplete="off"><label>PIN do perfil Carlos</label></div>
-    <button class="pref" id="spRem"><span class="txt"><span class="t">Renovar a sessão automaticamente</span><span class="d">Guarda o token e o PIN cifrados para renovar a cada 30 dias sem pedir de novo</span></span><span class="sw on"><i></i></span></button>
-    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-      <button class="btn tonal" id="spFind">Detectar servidor na rede</button>
-      <button class="btn" id="spGo">Parear e ativar</button>
-    </div>
-    <div class="hint" id="spMsg" style="margin-top:8px"></div>`;
+function wireServerCard(el){
+  const on=(id,fn)=>{ const b=el.querySelector('#'+id); if(b) b.onclick=fn; };
+  const again=async()=>{ await loadSync(); if(current()==='account') paint('anim-in'); };
+  on('srvOpen', ()=>{ if(!window.AndroidBridge?.openFamily?.()) toast('Instale o KA Família neste celular'); });
+  on('srvNow', async()=>{ await post('/api/sync/retry'); await post('/api/sync/now'); toast('Tentando enviar'); await again(); });
+  on('srvOld', ()=>confirmar('Enviar os arquivos antigos?','Tudo o que está na pasta do app vai para o servidor e sai do celular depois de conferido.','Enviar', async()=>{
+    const r=await post('/api/sync/scanold'); toast((r.added||0)+' arquivo(s) na fila de envio'); await again(); }));
+  on('srvOut', ()=>confirmar('Desconectar do servidor?','Os downloads passam a ficar no celular até você conectar de novo.','Desconectar', async()=>{
+    await post('/api/sync/unpair'); await again(); }));
 }
-SCREENS.server = () => `
-  ${bar('Servidor doméstico')}
-  <div class="page-scroll"><div style="padding:8px 24px 24px">
-    <div id="syncDyn">${syncDynHtml()}</div>
-    <div id="syncPair" style="display:${state.sync.paired?'none':'block'}">${syncPairHtml(state.sync)}</div>
-  </div></div>`;
-WIRE.server = (el)=>{
-  wireCommon(el);
-  const dyn = el.querySelector('#syncDyn'), pair = el.querySelector('#syncPair');
-  const msg = t=>{ const m=el.querySelector('#spMsg'); if(m) m.textContent=t; };
-  function wireDyn(){
-    dyn.querySelectorAll('[data-syncsw]').forEach(b=> b.onclick = async()=>{
-      const k=b.dataset.syncsw; const r = await post('/api/sync/config', {[k]: !state.sync[k]});
-      if(r.error) toast(r.error); await loadSync(); dyn.innerHTML=syncDynHtml(); wireDyn();
-    });
-    const on=(id,fn)=>{ const b=dyn.querySelector('#'+id); if(b) b.onclick=fn; };
-    on('syncNow', async()=>{ await post('/api/sync/now'); toast('Enviando...'); });
-    on('syncOld', async()=>{ const r=await post('/api/sync/scanold'); toast((r.added||0)+' arquivo(s) entraram na fila'); });
-    on('syncRetryAll', async()=>{ await post('/api/sync/retry'); toast('Tentando de novo'); });
-    on('syncRepair', ()=>{ pair.style.display='block'; pair.scrollIntoView(); });
-    on('syncUnpair', async()=>{ if(!await askConfirm('Desparear o servidor?','Os arquivos que ainda estão no celular são mantidos e a fila fica guardada.','Desparear')) return; await post('/api/sync/unpair'); await loadSync(); paint('anim-in'); });
-    dyn.querySelectorAll('[data-syncretry]').forEach(b=> b.onclick = async()=>{ await post('/api/sync/retry',{id:+b.dataset.syncretry}); toast('Na fila de novo'); });
-  }
-  wireDyn();
-  let remember = true;
-  const rem = el.querySelector('#spRem');
-  if(rem) rem.onclick = ()=>{ remember=!remember; rem.querySelector('.sw').classList.toggle('on', remember); };
-  const find = el.querySelector('#spFind');
-  if(find) find.onclick = async()=>{
-    msg('Procurando na rede...'); const r = await post('/api/sync/discover');
-    if(r.urls && r.urls.length){ el.querySelector('#spUrl').value = r.urls[0]; msg('Encontrado: '+r.urls[0]); } else msg('Nenhum servidor respondeu. Digite o endereço.');
-  };
-  const go = el.querySelector('#spGo');
-  if(go) go.onclick = async()=>{
-    msg('Conectando...');
-    const r = await post('/api/sync/pair', {
-      url: el.querySelector('#spUrl').value, url2: el.querySelector('#spUrl2').value,
-      familyToken: el.querySelector('#spFam').value, pin: el.querySelector('#spPin').value, remember
-    });
-    el.querySelector('#spFam').value=''; el.querySelector('#spPin').value='';
-    if(r.ok){ toast('Servidor pareado'); await loadSync(); paint('anim-in'); } else msg(r.error||'Falha ao parear.');
-  };
-  const timer = setInterval(async()=>{
-    if(current()!=='server' || document.querySelector('.scrim')){ if(current()!=='server') clearInterval(timer); return; }
-    await loadSync(); dyn.innerHTML = syncDynHtml(); wireDyn();
-  }, 2000);
-};
-
-SCREENS.general = () => `
-  ${bar('Geral')}
-  <div class="page-scroll">
-    <div class="subtitle">Downloads</div>
-    ${swLocal('downloadPlaylist','Perguntar sobre playlist','Quando o link tiver lista, escolher entre video unico ou a lista')}
-    ${swLocal('selectFormatBefore','Escolher formato antes de baixar','Mostra os formatos reais que o yt-dlp encontrou')}
-    ${swSrv('sponsorblock','SponsorBlock','Remove trechos patrocinados com ffmpeg')}
-    <div class="divider"></div>
-    <div class="subtitle">Somente no Android</div>
-    ${swLocal('notification','Notificacao de download','Progresso na barra de notificacoes do celular')}
-    ${swLocal('autoUpdateYtdlp','Atualizar yt-dlp automaticamente','Verifica nova versao a cada 24 horas')}
-    ${swLocal('wifiOnly','Baixar apenas no Wi-Fi','Bloqueia downloads em rede movel')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.general = wireCommon;
-
-SCREENS.format = () => `
-  ${bar('Formato e qualidade')}
-  <div class="page-scroll">
-    <div class="subtitle">Video</div>
-    ${chipSrv('videoRes','Resolucao (teto do app: 1080p 30fps)',[['1080','1080p'],['720','720p'],['480','480p'],['360','360p']])}
-    ${chipSrv('videoFmt','Container',[['mp4','mp4'],['mkv','mkv'],['webm','webm']])}
-    ${swSrv('preferCompat','Compatibilidade maxima','Prioriza H.264 + AAC. Sem isso o YouTube entrega AV1/Opus, que muito player Android nao abre')}
-    ${swSrv('maxFps30','Limitar a 30 fps','Teto fixo de 30 fps. Se o video so tiver 60 fps na resolucao escolhida, o ffmpeg converte')}
-    <div class="divider"></div>
-    <div class="subtitle">Duplicados</div>
-    ${swSrv('skipDuplicates','Nao baixar duplicados','Se ja existir arquivo com o mesmo nome e o mesmo tamanho exato, pula. Se o tamanho for diferente, salva como (2)')}
-    <div class="divider"></div>
-    <div class="subtitle">Audio</div>
-    ${chipSrv('audioFmt','Formato',[['mp3','mp3'],['m4a','m4a'],['opus','opus'],['flac','flac']])}
-    ${chipSrv('audioBitrate','Bitrate',[['128','128k'],['192','192k'],['256','256k'],['320','320k']])}
-    ${swSrv('embedThumb','Embutir capa','A miniatura vira a arte do arquivo')}
-    ${swSrv('embedMetadata','Embutir metadados','Titulo, artista e ano gravados no arquivo')}
-    ${swSrv('embedSubs','Embutir legendas','Baixa legendas pt/en quando existirem')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.format = wireCommon;
-
-SCREENS.directory = () => `
-  ${bar('Pasta de download')}
-  <div class="page-scroll">
-    <div style="padding:14px 24px 4px" class="hint">Todo download vai direto para uma destas duas pastas, conforme o modo escolhido na tela inicial.</div>
-    ${pathSrv('dirAudio','Audio (modo Audio)')}
-    ${pathSrv('dirVideo','Video (modo Video)')}
-    <div class="divider"></div>
-    ${swSrv('subfolderByPlaylist','Subpasta por playlist','Desligado: tudo cai direto em mp3 ou mp4, sem pasta com o nome da lista')}
-    <div style="padding:14px 24px">
-      <button class="btn tonal" id="openAudioDir">${ic('open')} Abrir pasta de audio</button>
-    </div>
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.directory = (el)=>{
-  wireCommon(el);
-  el.querySelector('#openAudioDir').onclick = ()=>fetch('/api/open?path='+encodeURIComponent(cfg().dirAudio));
-};
-
-SCREENS.network = () => `
-  ${bar('Rede')}
-  <div class="page-scroll">
-    ${numSrv('speedLimit','Limite de velocidade','0 = sem limite (KB/s)',256)}
-    <div class="divider"></div>
-    <div class="subtitle">Autenticacao</div>
-    <div style="padding:8px 24px 0;line-height:1.5" class="hint">
-      Para videos privados, com restricao de idade ou de membros, entre na sua conta em Configuracoes &gt; Conta.
-      O login fica salvo no navegador interno do app.
-    </div>
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.network = wireCommon;
-
-SCREENS.appearance = () => `
-  ${bar('Aparencia')}
-  <div class="page-scroll">
-    ${pickLocal('darkTheme','Tema',{dark:'Escuro',light:'Claro'})}
-    ${swLocal('dynamicColor','Cores dinamicas','Material You a partir do papel de parede (Android)')}
-    <div style="padding:12px 24px">
-      <div class="hint" style="margin-bottom:8px">Paleta</div>
-      <div style="display:flex;gap:8px">
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary)"></div>
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--primary-container)"></div>
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--tertiary)"></div>
-        <div style="flex:1;height:52px;border-radius:12px;background:var(--surface-container-high)"></div>
-      </div>
-    </div>
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.appearance = wireCommon;
-
-SCREENS.about = () => `
-  ${bar('Sobre')}
-  <div class="page-scroll">
-    <div style="padding:24px;text-align:center">
-      <div style="width:76px;height:76px;border-radius:22px;margin:0 auto 14px;background:linear-gradient(135deg,var(--primary),var(--tertiary));display:grid;place-items:center;color:#fff">${ic('download')}</div>
-      <div style="font-size:20px;font-weight:600">YouTubeDownloader</div>
-      <div class="hint" style="margin-top:4px">prototipo &middot; yt-dlp ${esc((state.srv&&state.srv.ytdlp)||'?')}</div>
-    </div>
-    ${actRow('info','Licenca','GPL-3.0 - Carlos Eduardo')}
-    ${actRow('link','Repositorio','github.com/caducosilva/YouTubeDownloader')}
-    ${actRow('heart','Creditos','yt-dlp, ffmpeg, Material 3')}
-    <div style="height:24px"></div>
-  </div>`;
-WIRE.about = wireCommon;
+function confirmar(title, text, label, action){
+  const d = scrim(`<div class="dialog"><h3>${esc(title)}</h3><p>${esc(text)}</p>
+    <div class="actions"><button class="btn text" data-no>Cancelar</button><button class="btn" data-yes>${esc(label)}</button></div></div>`);
+  d.querySelector('[data-no]').onclick = closeScrim;
+  d.querySelector('[data-yes]').onclick = ()=>{ closeScrim(); action(); };
+}
 
 /* ============================================================================
    LINHAS
    ============================================================================ */
 function bar(title){ return `<div class="topbar"><button class="icon-btn" data-back>${ic('back')}</button><div class="title">${title}</div></div>`; }
-function prefRow(icon,title,desc,route){
-  return `<button class="pref" data-go="${route}"><span class="ic-wrap">${ic(icon)}</span>
-    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
-}
-function actRow(icon,title,desc){
-  return `<div class="pref" style="cursor:default"><span class="ic-wrap">${ic(icon)}</span>
-    <span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span></div>`;
-}
-function swSrv(key,title,desc){
-  const on=!!cfg()[key];
-  return `<button class="pref" data-swsrv="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span class="sw ${on?'on':''}"><i></i></span></button>`;
-}
-function swLocal(key,title,desc){
-  const on=!!state.localPrefs[key];
-  return `<button class="pref" data-swloc="${key}"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span class="sw ${on?'on':''}"><i></i></span></button>`;
-}
-function chipSrv(key,title,pairs){
-  const v=String(cfg()[key]);
-  return `<div style="padding:12px 24px"><div style="font-size:14.5px;font-weight:500;margin-bottom:8px">${title}</div>
-    <div class="chips">${pairs.map(([val,lab])=>`<button class="chip ${v===val?'sel':''}" data-chipsrv="${key}|${val}">${lab}</button>`).join('')}</div></div>`;
-}
-function numSrv(key,title,desc,step){
-  return `<div class="pref" style="cursor:default"><span class="txt"><span class="t">${title}</span><span class="d">${desc}</span></span>
-    <span style="display:flex;align-items:center;gap:6px">
-      <button class="icon-btn small" data-numsrv="${key}|${-step}">&minus;</button>
-      <span style="min-width:44px;text-align:center;font-weight:700;font-size:14px">${cfg()[key]||0}</span>
-      <button class="icon-btn small" data-numsrv="${key}|${step}">+</button>
-    </span></div>`;
-}
-function pickLocal(key,title,options){
-  return `<button class="pref" data-pickloc="${key}" data-opts='${JSON.stringify(options)}' data-title="${title}">
-    <span class="txt"><span class="t">${title}</span><span class="d">${options[state.localPrefs[key]]||''}</span></span>
-    <span class="ic-wrap" style="opacity:.5">${ic('chev')}</span></button>`;
-}
-function pathSrv(key,title){
-  return `<button class="pref" data-pathsrv="${key}"><span class="ic-wrap">${ic('folder')}</span>
-    <span class="txt"><span class="t">${title}</span><span class="d" style="font-family:Consolas,monospace;font-size:11.5px;word-break:break-all">${esc(cfg()[key]||'')}</span></span></button>`;
-}
 function wireCommon(el){
   el.querySelectorAll('[data-back]').forEach(b=> b.onclick = back);
-  el.querySelectorAll('[data-go]').forEach(b=> b.onclick = async()=>{
-    if(b.dataset.go==='account'){ await loadAuth(); await loadSpotify(); }
-    if(b.dataset.go==='server'){ await loadSync(); }
-    go(b.dataset.go);
-  });
-  el.querySelectorAll('[data-swsrv]').forEach(b=> b.onclick = async()=>{
-    const k=b.dataset.swsrv; await setCfg({[k]: !cfg()[k]});
-    b.querySelector('.sw').classList.toggle('on', !!cfg()[k]);
-  });
-  el.querySelectorAll('[data-swloc]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.swloc; state.localPrefs[k]=!state.localPrefs[k]; saveLocal();
-    b.querySelector('.sw').classList.toggle('on', state.localPrefs[k]);
-  });
-  el.querySelectorAll('[data-chipsrv]').forEach(b=> b.onclick = async()=>{
-    const [k,v]=b.dataset.chipsrv.split('|'); await setCfg({[k]:v}); paint('anim-in');
-  });
-  el.querySelectorAll('[data-numsrv]').forEach(b=> b.onclick = async()=>{
-    const [k,d]=b.dataset.numsrv.split('|');
-    await setCfg({[k]: Math.max(0,(cfg()[k]||0)+(+d))}); paint('anim-in');
-  });
-  el.querySelectorAll('[data-picksrv]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.picksrv, opts=JSON.parse(b.dataset.opts);
-    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
-      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${String(cfg()[k])===kk?'on':''}"></span>${vv}</div>`).join('')}
-      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = async()=>{ await setCfg({[k]:r.dataset.v}); closeScrim(); paint('anim-in'); });
-  });
-  el.querySelectorAll('[data-pickloc]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.pickloc, opts=JSON.parse(b.dataset.opts);
-    const d = scrim(`<div class="dialog"><h3>${b.dataset.title}</h3>
-      ${Object.entries(opts).map(([kk,vv])=>`<div class="radio-row" data-v="${kk}"><span class="radio ${state.localPrefs[k]===kk?'on':''}"></span>${vv}</div>`).join('')}
-      <div class="actions"><button class="btn text" data-close>Cancelar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelectorAll('[data-v]').forEach(r=> r.onclick = ()=>{
-      state.localPrefs[k]=r.dataset.v; saveLocal(); closeScrim();
-      if(k==='darkTheme') setTheme(r.dataset.v);
-      paint('anim-in');
-    });
-  });
-  el.querySelectorAll('[data-pathsrv]').forEach(b=> b.onclick = ()=>{
-    const k=b.dataset.pathsrv;
-    const d = scrim(`<div class="dialog"><h3>Pasta de destino</h3>
-      <div class="tf" style="margin-top:4px"><input id="pv" value="${esc(cfg()[k])}"><label>Caminho</label></div>
-      <div class="actions"><button class="btn text" data-close>Cancelar</button><button class="btn" data-ok>Salvar</button></div></div>`);
-    d.querySelector('[data-close]').onclick = closeScrim;
-    d.querySelector('[data-ok]').onclick = async()=>{
-      const v=d.querySelector('#pv').value.trim(); closeScrim();
-      if(v){ await setCfg({[k]:v}); paint('anim-in'); toast('Pasta atualizada'); }
-    };
-    setTimeout(()=>d.querySelector('#pv').focus(),50);
-  });
 }
 window.refreshAccounts=async()=>{
+  if(current()==='home'){ await loadSync(); syncHome(); }
   if(current()!=='account') return;
-  await Promise.all([loadAuth(),loadSpotify()]);
+  await Promise.all([loadAuth(),loadSpotify(),loadSync()]);
   if(current()==='account' && !document.querySelector('#spSetup:not([hidden])')) paint('anim-in');
 };
 
@@ -1696,6 +1416,7 @@ async function refresh(){
   const s = state.srv;
   const sig = state.online ? JSON.stringify({
     q:(s.queue||[]).map(i=>i.id),
+    t:(s.queue||[]).map(i=>i.text),
     c:s.current&&[s.current.id,Math.round(s.current.progress||0),s.current.status,s.current.text],
     h:(s.history||[]).map(i=>i.id+i.status),
   }) : 'offline';
@@ -1717,15 +1438,6 @@ setInterval(refresh, 800);
 /* ============================================================================
    PAINEL LATERAL
    ============================================================================ */
-const ROUTES=[['home','Inicio'],['queue','Fila'],['tasks','Downloads'],['settings','Config'],['account','Conta'],['general','Geral'],['format','Formato'],['directory','Pasta'],['server','Servidor'],['network','Rede'],['appearance','Aparencia'],['about','Sobre']];
-const navRow=document.getElementById('navRow');
-if(navRow){
-  navRow.innerHTML=ROUTES.map(([r,l])=>`<button class="pbtn" data-route="${r}">${l}</button>`).join('');
-  navRow.querySelectorAll('.pbtn').forEach(b=> b.onclick=()=>{
-    state.stack = b.dataset.route==='home' ? ['home'] : ['home', b.dataset.route];
-    paint('anim-in');
-  });
-}
 document.querySelectorAll('[data-theme-btn]').forEach(b=> b.onclick=()=>setTheme(b.dataset.themeBtn));
 function setTheme(t){
   state.localPrefs.theme=t; state.localPrefs.darkTheme=t; saveLocal();

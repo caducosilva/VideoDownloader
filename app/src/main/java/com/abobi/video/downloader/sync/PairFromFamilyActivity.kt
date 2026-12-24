@@ -9,52 +9,74 @@ import android.widget.Toast
 import org.json.JSONObject
 
 /**
- * Pareamento iniciado pelo KA Família, que já tem o endereço e o token de acesso: aqui só se digita
- * a senha. Aceita apenas chamadas do próprio KA Família (startActivityForResult).
+ * Conexão iniciada pelo KA Família, que já tem o endereço e o token da família: aqui a pessoa só
+ * escolhe o próprio perfil e, se ele tiver senha, digita. Aceita apenas chamadas do KA Família.
  */
 class PairFromFamilyActivity : Activity() {
+    private val urls by lazy { listOf("ka_url", "ka_url2").mapNotNull { intent.getStringExtra(it) }.filter { it.isNotBlank() } }
+    private val family by lazy { intent.getStringExtra("ka_family").orEmpty() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val family = intent.getStringExtra("ka_family").orEmpty()
         if (callingPackage != "com.caduco.kafamilia" || family.isEmpty()) {
             finish()
             return
         }
+        Thread {
+            val people = runCatching { SyncApi.profiles(urls, family) }.getOrNull().orEmpty()
+            runOnUiThread { if (!isFinishing) choose(people) }
+        }.start()
+    }
+
+    private fun choose(people: List<FamilyProfile>) {
+        if (people.isEmpty()) return fail("O servidor não respondeu. Tente de novo em instantes.")
+        AlertDialog.Builder(this)
+            .setTitle("Quem usa este celular?")
+            .setItems(people.map { it.name }.toTypedArray()) { _, i ->
+                if (people[i].hasPin) askPin(people[i]) else connect(people[i], "")
+            }
+            .setOnCancelListener { finish() }
+            .show()
+    }
+
+    private fun askPin(person: FamilyProfile) {
         val pin = EditText(this).apply {
             hint = "Senha"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Enviar downloads ao servidor")
-            .setMessage("Digite a senha para conectar. Os próximos downloads serão enviados sozinhos.")
+        AlertDialog.Builder(this)
+            .setTitle(person.name)
+            .setMessage("Digite a sua senha do KA Família.")
             .setView(pin)
-            .setPositiveButton("Conectar", null)
+            .setPositiveButton("Conectar") { _, _ -> connect(person, pin.text.toString()) }
             .setNegativeButton("Cancelar") { _, _ -> finish() }
             .setOnCancelListener { finish() }
             .show()
-        val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        button.setOnClickListener {
-            button.isEnabled = false
-            val body = JSONObject()
-                .put("url", intent.getStringExtra("ka_url").orEmpty())
-                .put("url2", intent.getStringExtra("ka_url2").orEmpty())
-                .put("familyToken", family)
-                .put("pin", pin.text.toString())
-            Thread {
-                val result = runCatching { SyncApi.pairFromFamily(body) }
-                    .getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }
-                runOnUiThread {
-                    if (result.optBoolean("ok")) {
-                        Toast.makeText(this, "Conectado ao servidor.", Toast.LENGTH_LONG).show()
-                        setResult(RESULT_OK)
-                        dialog.dismiss()
-                        finish()
-                    } else {
-                        button.isEnabled = true
-                        Toast.makeText(this, result.optString("error", "Não foi possível conectar."), Toast.LENGTH_LONG).show()
-                    }
+    }
+
+    private fun connect(person: FamilyProfile, pin: String) {
+        Thread {
+            val result = runCatching { SyncApi.pair(urls, family, person, pin) }
+                .getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (result.optBoolean("ok")) {
+                    Toast.makeText(this, "Conectado ao servidor.", Toast.LENGTH_LONG).show()
+                    setResult(RESULT_OK)
+                    finish()
+                } else {
+                    val message = result.optString("error", "Não foi possível conectar.")
+                    if (person.hasPin) {
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                        askPin(person)
+                    } else fail(message)
                 }
-            }.start()
-        }
+            }
+        }.start()
+    }
+
+    private fun fail(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        finish()
     }
 }

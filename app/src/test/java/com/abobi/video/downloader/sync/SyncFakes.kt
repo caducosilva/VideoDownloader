@@ -120,7 +120,7 @@ class FakeApi : ServerApi {
     override suspend fun checkAuth(endpoint: Endpoint, token: String): AuthCheck =
         if (!healthy) AuthCheck.UNREACHABLE else if (authOk && token != "expirado") AuthCheck.OK else AuthCheck.DENIED
 
-    override suspend fun pair(endpoint: Endpoint, familyToken: String, pin: String, deviceId: String, deviceName: String): PairResult {
+    override suspend fun pair(endpoint: Endpoint, familyToken: String, profileId: String, pin: String, deviceId: String, deviceName: String): PairResult {
         pairCalls++
         return pairResult
     }
@@ -149,6 +149,10 @@ class FakeApi : ServerApi {
             sentSha, bytes.size.toLong(),
         )
     }
+
+    override suspend fun profiles(endpoint: Endpoint, familyToken: String) = listOf(FamilyProfile("laura", "Laura", false))
+    override suspend fun requestDownload(endpoint: Endpoint, token: String, url: String, audio: Boolean): RemoteSubmit = RemoteSubmit.Accepted("job-1")
+    override suspend fun downloadStatus(endpoint: Endpoint, token: String, jobId: String): RemoteStatus = RemoteStatus.Done("t")
 
     override suspend fun listNames(endpoint: Endpoint, token: String, category: SyncCategory): List<String>? = serverFiles.keys.toList()
 

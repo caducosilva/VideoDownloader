@@ -59,6 +59,11 @@ import androidx.compose.foundation.layout.systemBars
 import com.abobi.video.downloader.ui.theme.SealTheme
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.lifecycle.lifecycleScope
+import com.abobi.video.downloader.util.UpdateUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * A interface do app e exatamente a mesma que rodava no PC: o HTML fica em assets/webui e
@@ -71,10 +76,12 @@ class WebUiActivity : ComponentActivity() {
     private var webViewGeneration by mutableIntStateOf(0)
     private var showWebError by mutableStateOf(false)
     private var blankRecoveryAttempts = 0
+    private var linkPendente: String? = null
     private var lastSharedTime = 0L
     @Volatile
     private var canGoBackInWeb = false
     private var lastBackPressTime = 0L
+    private val atualizando = AtomicBoolean(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -130,12 +137,44 @@ class WebUiActivity : ComponentActivity() {
         @JavascriptInterface
         fun sessionKey(): String = server.session
 
+        /** Baixa o instalador certo para este aparelho e abre a instalação; se falhar, abre o GitHub. */
         @JavascriptInterface
-        fun openReleases() {
-            runOnUiThread {
-                val url = Uri.parse("https://github.com/caducosilva/VideoDownloader/releases/latest")
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+        fun updateApp() {
+            if (!atualizando.compareAndSet(false, true)) return
+            lifecycleScope.launch {
+                val ok = runCatching {
+                    val release = withContext(Dispatchers.IO) { UpdateUtil.checkForUpdate(applicationContext) }
+                        ?: return@runCatching false
+                    var pronto = false
+                    UpdateUtil.downloadApk(latestRelease = release).collect {
+                        if (it is UpdateUtil.DownloadStatus.Finished) pronto = true
+                    }
+                    if (pronto) UpdateUtil.installLatestApk()
+                    pronto
+                }.getOrDefault(false)
+                atualizando.set(false)
+                if (!ok) {
+                    val url = Uri.parse("https://github.com/caducosilva/VideoDownloader/releases/latest")
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                }
             }
+        }
+
+        /** O que ainda falta liberar para funcionar com o app fechado: "battery", "autostart" ou "". */
+        @JavascriptInterface
+        fun backgroundPending(): String = BackgroundAccess.pending(this@WebUiActivity)
+
+        @JavascriptInterface
+        fun allowBackground() {
+            runOnUiThread { BackgroundAccess.request(this@WebUiActivity) }
+        }
+
+        /** O KA Família tem o endereço do servidor e abre a conexão deste app. */
+        @JavascriptInterface
+        fun openFamily(): Boolean {
+            val abrir = packageManager.getLaunchIntentForPackage("com.caduco.kafamilia") ?: return false
+            runOnUiThread { runCatching { startActivity(abrir) } }
+            return true
         }
 
         @JavascriptInterface
@@ -202,7 +241,7 @@ class WebUiActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         key(webViewGeneration) {
                             WebUi(
-                                url = "http://127.0.0.1:$porta/",
+                                url = "http://${server.host}:$porta/",
                                 bridge = bridge,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -260,7 +299,7 @@ class WebUiActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        webView?.evaluateJavascript("window.refreshAccounts?.()", null)
+        webView?.evaluateJavascript("window.refreshAccounts?.(); window.refreshBackground?.()", null)
         verificarAutoPaste()
     }
 
@@ -293,7 +332,7 @@ class WebUiActivity : ComponentActivity() {
         entregarLinkCompartilhado(intent)
     }
 
-    /** Link vindo de "compartilhar" cai direto no campo da interface. */
+    /** Link vindo de "compartilhar" cai no campo; a pessoa toca em Música ou Vídeo. */
     private fun entregarLinkCompartilhado(intent: Intent?) {
         val texto = when (intent?.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -302,23 +341,31 @@ class WebUiActivity : ComponentActivity() {
         }?.trim().orEmpty()
         val link = Regex("""https?://\S+""").find(texto)?.value ?: return
         lastSharedTime = System.currentTimeMillis()
-        webView?.postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            webView?.evaluateJavascript(
-                """
-                (function(){
-                  if (typeof state === 'undefined') return;
-                  state.url = ${jsonString(link)};
-                  if (typeof lastPastedUrl !== 'undefined') { lastPastedUrl = ${jsonString(link)}; }
-                  var campo = document.getElementById('urlInput');
-                  if (campo) { campo.value = state.url; campo.dispatchEvent(new Event('input')); }
-                  var btnClear = document.getElementById('btnClear');
-                  if (btnClear) { btnClear.style.display = 'grid'; }
-                  if (typeof startFromInput === 'function') startFromInput();
-                })();
-                """.trimIndent(), null
-            )
-        }, 1000)
+        linkPendente = link
+        entregarPendente(40)
+    }
+
+    /** Repete até a página estar pronta: em celular lento ela demora mais que um atraso fixo. */
+    private fun entregarPendente(tentativas: Int) {
+        val link = linkPendente ?: return
+        if (tentativas <= 0 || isFinishing || isDestroyed) return
+        val repetir = { window.decorView.postDelayed({ entregarPendente(tentativas - 1) }, 500); Unit }
+        val view = webView ?: return repetir()
+        lastSharedTime = System.currentTimeMillis()
+        view.evaluateJavascript(
+            """
+            (function(){
+              var campo = document.getElementById('urlInput');
+              if (typeof state === 'undefined' || !campo) return false;
+              state.url = ${jsonString(link)};
+              if (typeof lastPastedUrl !== 'undefined') { lastPastedUrl = state.url; }
+              campo.value = state.url; campo.dispatchEvent(new Event('input'));
+              var btnClear = document.getElementById('btnClear');
+              if (btnClear) { btnClear.style.display = 'grid'; }
+              return true;
+            })();
+            """.trimIndent()
+        ) { entregue -> if (entregue == "true") { if (linkPendente == link) linkPendente = null } else repetir() }
     }
 
     private fun jsonString(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -403,7 +450,7 @@ private fun WebUi(
                     view: WebView?, request: android.webkit.WebResourceRequest?
                 ): Boolean {
                     val destino = request?.url ?: return false
-                    if (destino.host == "127.0.0.1") return destino.port != android.net.Uri.parse(url).port
+                    if (destino.host == android.net.Uri.parse(url).host) return destino.port != android.net.Uri.parse(url).port
                     if (destino.scheme == "http" || destino.scheme == "https") {
                         InAppBrowserActivity.open(context, destino.toString(), destino.host ?: "Navegador")
                     }

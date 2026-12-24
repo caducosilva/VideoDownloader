@@ -13,7 +13,7 @@ data class SyncConfig(
 )
 
 /** Credenciais guardadas para renovar a sessão de administrador sem interação. */
-data class Renewal(val familyToken: String, val pin: String, val deviceId: String, val deviceName: String)
+data class Renewal(val familyToken: String, val profileId: String, val pin: String, val deviceId: String, val deviceName: String)
 
 interface SecretStore {
     fun token(): String?
@@ -125,6 +125,19 @@ class SyncCore(
         return report(LinkState.ONLINE, processed, store.earliestFutureAttempt(clock()), endpoint.baseUrl)
     }
 
+    /** Endereço que responde e acesso válido, ou `null` se o servidor está fora ou recusou o aparelho. */
+    suspend fun connect(): Pair<Endpoint, String>? {
+        val cfg = config()
+        val token = secrets.token()
+        if (!cfg.enabled || token.isNullOrEmpty()) return null
+        val endpoint = pickEndpoint(cfg.urls) ?: return null
+        return when (api.checkAuth(endpoint, token)) {
+            AuthCheck.OK -> endpoint to token
+            AuthCheck.UNREACHABLE -> null
+            AuthCheck.DENIED -> renew(cfg, endpoint)?.let { endpoint to it }
+        }
+    }
+
     private suspend fun pickEndpoint(urls: List<String>): Endpoint? {
         for (raw in urls) {
             val endpoint = EndpointPolicy.normalize(raw) ?: continue
@@ -138,9 +151,11 @@ class SyncCore(
     private suspend fun renew(cfg: SyncConfig, endpoint: Endpoint): String? {
         if (!cfg.autoRenew) return null
         val renewal = secrets.renewal() ?: return null
-        return when (val r = api.pair(endpoint, renewal.familyToken, renewal.pin, renewal.deviceId, renewal.deviceName)) {
+        return when (val r = api.pair(endpoint, renewal.familyToken, renewal.profileId, renewal.pin, renewal.deviceId, renewal.deviceName)) {
             is PairResult.Paired -> {
                 secrets.saveToken(r.token)
+                // O acesso novo se mantém pelo uso: a senha guardada por versões antigas não é mais necessária.
+                secrets.clearRenewal()
                 r.token
             }
             is PairResult.Failed -> {

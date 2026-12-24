@@ -276,6 +276,7 @@ object DownloadUtil {
         url: String,
         preferences: DownloadPreferences,
         playlistItem: Int = 0,
+        processId: String? = null,
     ): Result<VideoInfo> {
         val normalizedUrl = CookieHelper.normalizeDownloadUrl(url)
         if (DownloadFallback.detectPlatform(normalizedUrl) == DownloadFallback.Platform.INSTAGRAM) {
@@ -300,6 +301,7 @@ object DownloadUtil {
                     skipFormatSorter = strategy.skipFormatSorter,
                 )
             },
+            processId = processId,
         ).mapCatching { response ->
             val info = jsonFormat.decodeFromString<VideoInfo>(response.out)
             if (info.type == "playlist") {
@@ -309,7 +311,7 @@ object DownloadUtil {
             }
             info
         }
-        if (ytdlpResult.isSuccess) return ytdlpResult
+        if (ytdlpResult.isSuccess || ytdlpResult.exceptionOrNull() is YoutubeDL.CanceledException) return ytdlpResult
         return when (platform) {
             DownloadFallback.Platform.TIKTOK ->
                 PlatformAlternativeDownloader.fetchTikTok(url, preferences.extractAudio)
@@ -329,7 +331,8 @@ object DownloadUtil {
     @CheckResult
     fun fetchVideoInfoFromUrl(
         url: String, playlistItem: Int = 0,
-        preferences: DownloadPreferences = DownloadPreferences()
+        preferences: DownloadPreferences = DownloadPreferences(),
+        processId: String? = null,
     ): Result<VideoInfo> = with(preferences.withAbobiFixedFormats()) {
         // Link do Spotify: o audio de la e protegido por DRM. Lemos os metadados oficiais
         // e baixamos a faixa equivalente do YouTube, com as tags do Spotify.
@@ -341,7 +344,7 @@ object DownloadUtil {
         } else {
             url
         }
-        executeFetchInfo(url = targetUrl, preferences = this, playlistItem = playlistItem)
+        executeFetchInfo(url = targetUrl, preferences = this, playlistItem = playlistItem, processId = processId)
     }
 
     data class DownloadPreferences(
@@ -421,6 +424,20 @@ object DownloadUtil {
             subdirectoryExtractor = false,
             subdirectoryPlaylistTitle = false,
             outputTemplate = OUTPUT_TEMPLATE_DEFAULT,
+            // Nada disso é ajustável: ignora o que versões antigas deixaram salvo.
+            sponsorBlock = true,
+            sponsorBlockCategory = "sponsor,selfpromo,intro",
+            createThumbnail = false,
+            downloadSubtitle = false,
+            embedSubtitle = false,
+            autoSubtitle = false,
+            embedThumbnail = true,
+            embedMetadata = true,
+            cropArtwork = false,
+            privateMode = false,
+            sdcard = false,
+            splitByChapter = false,
+            userAgentString = "",
         )
 
         companion object {
@@ -939,7 +956,7 @@ object DownloadUtil {
                     progressCallback = progressCallback,
                 )
             }
-            if (ytdlpResult.isFailure && (platform == DownloadFallback.Platform.INSTAGRAM || platform == DownloadFallback.Platform.TIKTOK)) {
+            if (ytdlpResult.isFailure && ytdlpResult.exceptionOrNull() !is YoutubeDL.CanceledException && (platform == DownloadFallback.Platform.INSTAGRAM || platform == DownloadFallback.Platform.TIKTOK)) {
                 Log.w(
                     TAG,
                     "$platform yt-dlp download failed, trying mirror: ${ytdlpResult.exceptionOrNull()?.message}",

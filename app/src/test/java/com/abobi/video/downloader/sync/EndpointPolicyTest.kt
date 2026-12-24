@@ -23,7 +23,7 @@ class EndpointPolicyTest {
     }
 
     @Test fun httpsValeParaQualquerHost() {
-        assertEquals("https://caducosilva.tail7c452b.ts.net", EndpointPolicy.normalize("https://caducosilva.tail7c452b.ts.net/")?.baseUrl)
+        assertEquals("https://caducosilva.exemplo.ts.net", EndpointPolicy.normalize("https://caducosilva.exemplo.ts.net/")?.baseUrl)
         assertEquals(true, EndpointPolicy.normalize("https://x.exemplo.com:8443")?.secure)
     }
 

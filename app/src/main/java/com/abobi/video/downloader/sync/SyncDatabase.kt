@@ -13,6 +13,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Fonte de verdade da fila de envio. Fica num banco próprio (`sync_queue.db`), separado do
@@ -48,6 +50,27 @@ data class SyncItem(
     val verifiedAt: Long = 0,
     val localDeletedAt: Long = 0,
 )
+
+/** Pedido de download ainda não concluído. Sobrevive a app fechado e celular reiniciado. */
+@Entity(tableName = "download_requests")
+data class DownloadRequest(
+    @PrimaryKey val id: String,
+    val position: Long,
+    /** Item da fila em JSON. */
+    val payload: String,
+)
+
+@Dao
+interface DownloadRequestDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun save(requests: List<DownloadRequest>)
+
+    @Query("SELECT * FROM download_requests ORDER BY position")
+    fun all(): List<DownloadRequest>
+
+    @Query("DELETE FROM download_requests WHERE id = :id")
+    fun delete(id: String)
+}
 
 @Dao
 abstract class SyncDao {
@@ -110,11 +133,19 @@ abstract class SyncDao {
 
 data class StateCount(val state: String, val n: Int)
 
-@Database(entities = [SyncItem::class], version = 1, exportSchema = true)
+@Database(entities = [SyncItem::class, DownloadRequest::class], version = 2, exportSchema = true)
 abstract class SyncDatabase : RoomDatabase() {
     abstract fun dao(): SyncDao
+    abstract fun requests(): DownloadRequestDao
 
     companion object {
+        /** Acrescenta a fila de downloads sem tocar na fila de envio existente. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `download_requests` (`id` TEXT NOT NULL, `position` INTEGER NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`id`))")
+            }
+        }
+
         @Volatile
         private var instance: SyncDatabase? = null
 
@@ -123,7 +154,7 @@ abstract class SyncDatabase : RoomDatabase() {
                 context.applicationContext,
                 SyncDatabase::class.java,
                 "sync_queue.db",
-            ).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }

@@ -110,6 +110,10 @@ class App : Application() {
         // Fila de envio ao servidor doméstico: recupera o que ficou pendente e agenda a rede de segurança.
         runCatching { com.abobi.video.downloader.sync.SyncEngine.init(this) }
             .onFailure { android.util.Log.w("App", "sincronização indisponível: ${it.message}") }
+        // Retoma pedidos que ficaram na fila quando o app foi fechado ou o celular reiniciou.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching { com.abobi.video.downloader.webui.DownloadEngine.get(this@App).startQueue() }
+        }
 
         if (Build.VERSION.SDK_INT >= 26) NotificationUtil.createNotificationChannel()
 

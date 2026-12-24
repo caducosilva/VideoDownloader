@@ -3,47 +3,6 @@ package com.abobi.video.downloader.sync
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.SocketTimeoutException
-
-/** Descoberta do servidor na rede local (mesmo protocolo UDP do app de TV e do mobile_api). */
-object ServerDiscovery {
-    private const val PORT = 45330
-    private const val PROBE = "PC_KA_DISCOVER"
-    private const val FAMILIA_PORT = 8099
-
-    /** Devolve endereços `http://ip:8099` de servidores que responderam ao broadcast. */
-    fun find(timeoutMs: Int = 2_000): List<String> {
-        val found = linkedSetOf<String>()
-        runCatching {
-            DatagramSocket().use { socket ->
-                socket.broadcast = true
-                socket.soTimeout = 500
-                val data = PROBE.toByteArray()
-                socket.send(DatagramPacket(data, data.size, InetAddress.getByName("255.255.255.255"), PORT))
-                val deadline = System.currentTimeMillis() + timeoutMs
-                val buffer = ByteArray(256)
-                while (System.currentTimeMillis() < deadline) {
-                    try {
-                        val packet = DatagramPacket(buffer, buffer.size)
-                        socket.receive(packet)
-                        val text = String(packet.data, 0, packet.length).trim()
-                        // Resposta: PC_KA_HERE:<ip>:<porta da API móvel>
-                        if (text.startsWith("PC_KA_HERE:")) {
-                            val ip = text.removePrefix("PC_KA_HERE:").substringBefore(':')
-                            if (EndpointPolicy.isLocalHost(ip)) found += "http://$ip:$FAMILIA_PORT"
-                        }
-                    } catch (_: SocketTimeoutException) {
-                        // segue esperando até o prazo
-                    }
-                }
-            }
-        }
-        return found.toList()
-    }
-}
 
 /**
  * Rotas da interface web para sincronização. Nunca devolve token, PIN nem token de acesso.
@@ -55,10 +14,7 @@ object SyncApi {
         SyncEngine.settings // lança se o motor não foi iniciado
         return when (path) {
             "/api/sync/state" -> state()
-            "/api/sync/pair" -> pair(body)
             "/api/sync/unpair" -> unpair()
-            "/api/sync/config" -> config(body)
-            "/api/sync/discover" -> JSONObject().put("urls", JSONArray(ServerDiscovery.find()))
             "/api/sync/now" -> now()
             "/api/sync/retry" -> retry(body)
             "/api/sync/scanold" -> scanOld()
@@ -74,12 +30,8 @@ object SyncApi {
             .take(40)
         val progress = SyncEngine.progress
         JSONObject()
-            .put("enabled", s.enabled)
             .put("paired", s.paired)
-            .put("urls", JSONArray(s.urls))
-            .put("deleteLocal", s.deleteLocal)
-            .put("autoRenew", s.autoRenew)
-            .put("hasRenewal", s.hasRenewal)
+            .put("profile", s.profileName)
             .put("link", s.lastLink.name)
             .put("lastEndpoint", s.lastEndpoint)
             .put("lastLinkAt", s.lastLinkAt)
@@ -105,51 +57,35 @@ object SyncApi {
             )
     }
 
-    fun pairFromFamily(body: JSONObject): JSONObject {
-        SyncEngine.settings
-        return pair(body)
+    /** Pessoas da família, para escolher quem usa este celular. */
+    fun profiles(urls: List<String>, familyToken: String): List<FamilyProfile>? = runBlocking {
+        urls.mapNotNull(EndpointPolicy::normalize).firstNotNullOfOrNull { SyncEngine.api.profiles(it, familyToken) }
     }
 
-    private fun pair(body: JSONObject): JSONObject = runBlocking {
-        val urls = listOf(body.optString("url"), body.optString("url2"))
-            .filter { it.isNotBlank() }
-            .map { raw ->
-                EndpointPolicy.normalize(raw)
-                    ?: return@runBlocking error(
-                        "Endereço inválido: $raw. Use https://... ou um endereço da rede local (http://192.168...)."
-                    )
-            }
-            .distinct()
-        if (urls.isEmpty()) return@runBlocking error("Informe o endereço do servidor.")
-        val family = body.optString("familyToken").trim()
-        val pin = body.optString("pin").trim()
-        if (family.isEmpty() || pin.isEmpty()) return@runBlocking error("Informe o token de acesso e o PIN do perfil Carlos.")
-
+    /** Conecta este celular em nome de uma pessoa. A senha é usada uma vez e não fica guardada. */
+    fun pair(rawUrls: List<String>, family: String, profile: FamilyProfile, pin: String): JSONObject = runBlocking {
+        val urls = rawUrls.mapNotNull(EndpointPolicy::normalize).distinct()
+        if (urls.isEmpty()) return@runBlocking error("Endereço do servidor inválido.")
         val s = SyncEngine.settings
         var lastMessage = "O servidor não respondeu."
         for (endpoint in urls) {
-            val health = SyncEngine.api.health(endpoint)
-            if (health == null || !health.ok) {
-                lastMessage = "Sem resposta de ${endpoint.baseUrl}."
-                continue
-            }
-            when (val r = SyncEngine.api.pair(endpoint, family, pin, s.deviceId, s.deviceName)) {
+            if (SyncEngine.api.health(endpoint)?.ok != true) continue
+            when (val r = SyncEngine.api.pair(endpoint, family, profile.id, pin, s.deviceId, s.deviceName)) {
                 is PairResult.Paired -> {
                     s.saveToken(r.token)
+                    s.clearRenewal()
                     s.urls = urls.map { it.baseUrl }
                     s.pairedAt = System.currentTimeMillis()
-                    val remember = body.optBoolean("remember", true)
-                    s.autoRenew = remember
-                    if (remember) s.saveRenewal(family, pin) else s.clearRenewal()
-                    s.enabled = true
+                    s.profileName = profile.name
+                    s.lastLink = LinkState.ONLINE
                     SyncScheduler.ensurePeriodic(SyncEngine.appContext())
                     SyncNotifications.clearAlert(SyncEngine.appContext())
                     SyncEngine.reconcile(includeOld = false)
-                    SyncEngine.kick("pareamento")
-                    return@runBlocking JSONObject().put("ok", true).put("endpoint", endpoint.baseUrl)
+                    SyncEngine.kick("conexão")
+                    return@runBlocking JSONObject().put("ok", true)
                 }
                 is PairResult.Failed -> return@runBlocking error(r.message)
-                is PairResult.Unreachable -> lastMessage = "Falha de rede em ${endpoint.baseUrl}: ${r.message}"
+                is PairResult.Unreachable -> lastMessage = "Falha de rede: ${r.message}"
             }
         }
         error(lastMessage)
@@ -158,30 +94,6 @@ object SyncApi {
     private fun unpair(): JSONObject {
         val s = SyncEngine.settings
         s.unpair()
-        s.enabled = false
-        SyncScheduler.cancelAll(SyncEngine.appContext())
-        return JSONObject().put("ok", true)
-    }
-
-    private fun config(body: JSONObject): JSONObject {
-        val s = SyncEngine.settings
-        if (body.has("enabled")) {
-            val want = body.optBoolean("enabled")
-            if (want && !s.paired) return error("Pareie com o servidor antes de ativar.")
-            s.enabled = want
-            if (want) {
-                SyncScheduler.ensurePeriodic(SyncEngine.appContext())
-                runBlocking { SyncEngine.reconcile(includeOld = false) }
-                SyncEngine.kick("ativado")
-            } else {
-                SyncScheduler.cancelAll(SyncEngine.appContext())
-            }
-        }
-        if (body.has("deleteLocal")) s.deleteLocal = body.optBoolean("deleteLocal")
-        if (body.has("autoRenew")) {
-            s.autoRenew = body.optBoolean("autoRenew")
-            if (!s.autoRenew) s.clearRenewal()
-        }
         return JSONObject().put("ok", true)
     }
 

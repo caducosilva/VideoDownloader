@@ -329,6 +329,8 @@ object DownloadFallback {
                 Log.d(TAG, "Strategy '${strategy.name}' succeeded")
                 return Result.success(response)
             }.onFailure { error ->
+                // Cancelado pela pessoa: não passa para a próxima estratégia.
+                if (error is YoutubeDL.CanceledException) return Result.failure(error)
                 lastError = error
                 if (strategyLog.isNotEmpty()) strategyLog.append('\n')
                 strategyLog
