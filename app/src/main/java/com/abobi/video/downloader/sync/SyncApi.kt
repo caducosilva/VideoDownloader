@@ -105,6 +105,11 @@ object SyncApi {
             )
     }
 
+    fun pairFromFamily(body: JSONObject): JSONObject {
+        SyncEngine.settings
+        return pair(body)
+    }
+
     private fun pair(body: JSONObject): JSONObject = runBlocking {
         val urls = listOf(body.optString("url"), body.optString("url2"))
             .filter { it.isNotBlank() }

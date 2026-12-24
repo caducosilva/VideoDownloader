@@ -114,6 +114,12 @@
             android:theme="@style/Theme.Seal" />
 
         <activity
+            android:name=".sync.PairFromFamilyActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation"
             android:exported="true"
