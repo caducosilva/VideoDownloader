@@ -100,6 +100,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // Tenta passar de 10 min (limite de jobs comuns). Em segundo plano o Android pode negar.
         runCatching { setForeground(getForegroundInfo()) }
         DownloadEngine.get(applicationContext).startQueue()?.join()
+        SyncEngine.autoPair()
         if (!SyncEngine.settings.enabled) {
             update.join()
             return Result.success()

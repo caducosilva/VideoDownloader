@@ -86,6 +86,10 @@ class SyncSettings(context: Context) : SecretStore {
 
     val deviceName: String get() = "VideoDownloader ${Build.MODEL ?: "Android"}".take(60)
 
+    var autoPairOff: Boolean
+        get() = prefs.getBoolean("auto_pair_off", false)
+        set(v) = prefs.edit().putBoolean("auto_pair_off", v).apply()
+
     var pairedAt: Long
         get() = prefs.getLong("paired_at", 0L)
         set(v) = prefs.edit().putLong("paired_at", v).apply()

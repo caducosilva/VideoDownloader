@@ -1,6 +1,9 @@
 package com.abobi.video.downloader.sync
 
 import android.content.Context
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.delay
 import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
@@ -96,8 +99,9 @@ object SyncEngine {
             refreshStateCache()
             // O que for baixado antes de conectar também segue para o servidor depois.
             if (settings.enabledSince == 0L) settings.enabledSince = System.currentTimeMillis()
-            if (settings.enabled) {
-                SyncScheduler.ensurePeriodic(app)
+            // Agendado mesmo sem conexão: é o que acha o servidor quando ele voltar.
+            SyncScheduler.ensurePeriodic(app)
+            if (!autoPair() && settings.enabled) {
                 reconcile(includeOld = false)
                 if (store.activeCount() > 0) kick("partida do app")
             }
@@ -111,9 +115,42 @@ object SyncEngine {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     if (settings.enabled) kick("rede disponível", debounceMs = 3_000L)
+                    else scope.launch { delay(3_000L); autoPair() }
                 }
             })
         }.onFailure { Log.w(TAG, "callback de rede indisponível: ${it.message}") }
+    }
+
+    // ------------------------------------------------------------------ conexão automática
+    private val autoPairLock = Mutex()
+
+    /** Endereços do servidor de casa: rede local primeiro, Tailscale depois. */
+    private val HOME_URLS = listOf(
+        "http://192.168.15.20:8099", "http://192.168.15.22:8099",
+        "http://192.168.15.2:8099", "http://100.110.64.36:8099",
+    )
+
+    /** Conecta sozinho quando o servidor de casa responde. Devolve true se conectou agora. */
+    suspend fun autoPair(): Boolean = autoPairLock.withLock {
+        if (!initialized.get() || settings.paired || settings.autoPairOff) return@withLock false
+        runCatching {
+            for (endpoint in HOME_URLS.mapNotNull(EndpointPolicy::normalize)) {
+                if (api.health(endpoint)?.ok != true) continue
+                val r = api.autoPair(endpoint, settings.deviceId, settings.deviceName)
+                if (r !is PairResult.Paired) continue
+                settings.saveToken(r.token)
+                settings.clearRenewal()
+                settings.urls = HOME_URLS
+                settings.pairedAt = System.currentTimeMillis()
+                settings.profileName = "Automático"
+                settings.lastLink = LinkState.ONLINE
+                reconcile(includeOld = false)
+                refreshStateCache()
+                kick("conexão automática")
+                return@runCatching true
+            }
+            false
+        }.onFailure { Log.w(TAG, "conexão automática falhou: ${it.message}") }.getOrDefault(false)
     }
 
     // ------------------------------------------------------------------ disparo
@@ -173,7 +210,7 @@ object SyncEngine {
         refreshStateCache()
         val counts = store.countsByState()
         when (report.link) {
-            LinkState.AUTH_REQUIRED -> SyncNotifications.alert(
+            LinkState.AUTH_REQUIRED -> if (!reconnect()) SyncNotifications.alert(
                 app, "Reconecte ao servidor",
                 "O acesso deste celular ao servidor expirou. Conecte de novo pelo KA Família. Os arquivos continuam no celular.",
             )
@@ -185,6 +222,13 @@ object SyncEngine {
         }
         report.retryAt?.let { SyncScheduler.scheduleRetry(app, it) }
         if (!store.hasReady(System.currentTimeMillis()) && !downloading) SyncService.requestStop()
+    }
+
+    /** Acesso vencido: descarta e tenta de novo sozinho, sem pedir nada. */
+    private suspend fun reconnect(): Boolean {
+        if (settings.autoPairOff) return false
+        settings.saveToken(null)
+        return autoPair()
     }
 
     // ------------------------------------------------------------------ entrada de arquivos
@@ -206,7 +250,7 @@ object SyncEngine {
                 }
                 if (added > 0) {
                     refreshStateCache()
-                    kick("download concluído")
+                    if (!autoPair()) kick("download concluído")
                 }
             }.onFailure { Log.w(TAG, "falha ao registrar download: ${it.message}") }
         }

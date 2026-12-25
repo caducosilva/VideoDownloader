@@ -1325,14 +1325,14 @@ async function loadSync(){
 const SYNC_LINK = {
   DISABLED:'Conectado', NOT_PAIRED:'Conectado', IDLE:'Conectado', ONLINE:'Conectado',
   OFFLINE:'Servidor desligado. O celular guarda e envia quando ele voltar.',
-  AUTH_REQUIRED:'O acesso expirou. Conecte de novo pelo KA Família.'
+  AUTH_REQUIRED:'O acesso expirou. O app reconecta sozinho quando o servidor de casa responder.'
 };
 function serverCardHtml(){
   const sy = state.sync;
   if(!sy.loaded) return `<div class="card"><div class="hint">Não consegui ler o estado do servidor.</div></div>`;
   if(!sy.paired) return `<div class="card">
       <div style="font-size:17px;font-weight:700">Servidor da família</div>
-      <p class="hint" style="line-height:1.5">Abra o KA Família, entre em <b>Músicas</b>, toque em <b>Conectar baixador</b> e escolha quem usa este celular. Depois disso, tudo o que você baixar vai direto para o servidor.</p>
+      <p class="hint" style="line-height:1.5">O app se conecta sozinho quando o servidor de casa responde (Wi-Fi de casa ou Tailscale). Até lá, o que você baixar fica no celular, na fila, e sobe depois.</p>
       <button class="btn" id="srvOpen" style="width:100%">Abrir o KA Família</button>
     </div>`;
   const c = sy.counts||{}, n = k=>c[k]||0;

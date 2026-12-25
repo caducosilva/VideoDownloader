@@ -100,6 +100,10 @@ interface ServerApi {
         deviceName: String,
     ): PairResult
 
+    /** Conexão sem interação, aceita pelo servidor apenas dentro da rede de casa. */
+    suspend fun autoPair(endpoint: Endpoint, deviceId: String, deviceName: String): PairResult =
+        PairResult.Unreachable("sem suporte")
+
     suspend fun upload(
         request: UploadRequest,
         file: LocalFile,

@@ -69,6 +69,20 @@ class ServerClient(
         }.getOrNull()
     }
 
+    override suspend fun autoPair(endpoint: Endpoint, deviceId: String, deviceName: String): PairResult =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("device_id", deviceId)
+                put("device_name", deviceName)
+            }.toString().toRequestBody(JSON)
+            val request = Request.Builder().url("${endpoint.baseUrl}/api/family/media/auto_pair").post(body).build()
+            quick(request) { code, obj ->
+                val token = obj.str("media_token")
+                if (code == 200 && !token.isNullOrEmpty()) PairResult.Paired(token)
+                else PairResult.Failed(code, obj.str("erro") ?: "Servidor respondeu $code.", false)
+            } ?: PairResult.Unreachable("sem resposta")
+        }
+
     override suspend fun pair(
         endpoint: Endpoint,
         familyToken: String,

@@ -76,6 +76,7 @@ object SyncApi {
                     s.clearRenewal()
                     s.urls = urls.map { it.baseUrl }
                     s.pairedAt = System.currentTimeMillis()
+                    s.autoPairOff = false
                     s.profileName = profile.name
                     s.lastLink = LinkState.ONLINE
                     SyncScheduler.ensurePeriodic(SyncEngine.appContext())
@@ -94,6 +95,7 @@ object SyncApi {
     private fun unpair(): JSONObject {
         val s = SyncEngine.settings
         s.unpair()
+        s.autoPairOff = true // quem desconectou de propósito não é reconectado sozinho
         return JSONObject().put("ok", true)
     }
 
