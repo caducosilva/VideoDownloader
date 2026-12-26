@@ -286,7 +286,7 @@ class LocalApiServer(private val context: Context) {
             engine.spotify.logout()
             engine.spotify.status()
         }
-        else -> JSONObject().put("error", "indisponivel no Android")
+        else -> JSONObject().put("error", "indisponível no Android")
     }
 
     /** Exposto para a interface saber que roda dentro do app. */

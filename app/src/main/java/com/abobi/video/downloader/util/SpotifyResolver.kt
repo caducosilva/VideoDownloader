@@ -81,7 +81,7 @@ object SpotifyResolver {
         val (kind, id) = parse(url) ?: return emptyList()
         val html = httpGet("https://open.spotify.com/embed/$kind/$id")
         val raw = NEXT_DATA.find(html)?.groupValues?.get(1)
-            ?: throw IllegalStateException("Spotify mudou a pagina de embed")
+            ?: throw IllegalStateException("Spotify mudou a página de embed")
         val entity = JSONObject(raw)
             .getJSONObject("props").getJSONObject("pageProps")
             .getJSONObject("state").getJSONObject("data").getJSONObject("entity")

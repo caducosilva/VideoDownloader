@@ -136,7 +136,7 @@ class InAppBrowserActivity : ComponentActivity() {
             runOnUiThread {
                 val msg = resultado.fold(
                     onSuccess = {
-                        if (sites.isEmpty()) "Cookies salvos (${it.cookieCount}), mas nenhuma sessao logada detectada"
+                        if (sites.isEmpty()) "Cookies salvos (${it.cookieCount}), mas nenhuma sessão conectada detectada"
                         else "Login salvo: ${sites.joinToString(", ")}"
                     },
                     onFailure = { "Falha ao salvar cookies: ${it.message}" }

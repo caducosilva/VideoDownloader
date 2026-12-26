@@ -27,7 +27,7 @@ object ClipboardUtil {
             (context?.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
                 ?: App.clipboard
         }.getOrElse {
-            Log.w(TAG, "ClipboardManager indisponivel", it)
+            Log.w(TAG, "ClipboardManager indisponível", it)
             return ""
         }
 

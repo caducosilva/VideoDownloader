@@ -251,7 +251,7 @@ class DownloadEngine private constructor(private val context: Context) {
                                 .put("entries", entradas)
                         )
                     }
-                }.onFailure { out.put("playlistError", it.message ?: "playlist indisponivel") }
+                }.onFailure { out.put("playlistError", it.message ?: "playlist indisponível") }
             }
             if (pure) error(out.optString("playlistError", "Lista vazia ou privada. Confira o login do YouTube."))
             val video = DownloadUtil.fetchVideoInfoFromUrl(url = url)
@@ -524,7 +524,7 @@ class DownloadEngine private constructor(private val context: Context) {
         cancelado.set(false)
         val linkOriginal = item.url
         item.status = "starting"
-        item.text = "Obtendo informacoes..."
+        item.text = "Obtendo informações..."
         log(item.id, "[inicio] ${item.url}")
 
         runCatching {
@@ -552,7 +552,7 @@ class DownloadEngine private constructor(private val context: Context) {
                 val update = updateYtDlp()
                 if (!update.optBoolean("ok")) {
                     throw IllegalStateException(
-                        update.optString("error", "nao foi possivel atualizar yt-dlp")
+                        update.optString("error", "não foi possível atualizar o yt-dlp")
                     )
                 }
                 log(item.id, "[yt-dlp] runtime atualizado: ${update.optString("version", "?")}")
@@ -564,7 +564,7 @@ class DownloadEngine private constructor(private val context: Context) {
                 val faixa = SpotifyResolver.fetchTracks(item.url).firstOrNull()
                     ?: throw IllegalStateException("link do Spotify sem faixa")
                 val alvo = SpotifyResolver.findOnYouTube(faixa)
-                    ?: throw IllegalStateException("nao achei essa faixa no YouTube")
+                    ?: throw IllegalStateException("não achei essa faixa no YouTube")
                 item.album?.let { trilhaSpotify = faixa.copy(album = it) }
                 trilhaSpotify = trilhaSpotify ?: faixa
                 SpotifyResolver.rememberTrack(alvo, trilhaSpotify!!)
@@ -601,7 +601,7 @@ class DownloadEngine private constructor(private val context: Context) {
                 embedMetadata = true,
             )
 
-            item.text = "Obtendo informacoes..."
+            item.text = "Obtendo informações..."
             var downloaded: List<String>? = null
             var failure: Exception? = null
             for (url in candidates) {
@@ -707,7 +707,7 @@ class DownloadEngine private constructor(private val context: Context) {
                 .put("status", status?.name ?: "?")
                 .put("version", YoutubeDL.getInstance().version(context) ?: "?")
                 .apply {
-                    if (!ok) put("error", "yt-dlp nao foi atualizado (status=${status?.name ?: "?"})")
+                    if (!ok) put("error", "yt-dlp não foi atualizado (status=${status?.name ?: "?"})")
                 }
         }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "falhou") }
     }
